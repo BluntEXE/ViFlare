@@ -1,0 +1,5 @@
+/* A theme is a stylesheet: change the colours, or anything else. */
+:root { --hot: #3df0c8; --ground: #0a0714; --card: #1a1230; --bubble: #251a44; --line: #34245c; }
+.icon.messages { background: linear-gradient(160deg, #ff4fa3, #9a1f66); }
+.icon.contacts { background: linear-gradient(160deg, #3df0c8, #0d7a68); }
+#dock { background: #ff4fa32e; }
