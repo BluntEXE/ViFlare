@@ -43,6 +43,8 @@ h1 { margin: 0 0 16px; font: 600 38px Bricolage, system-ui, sans-serif; letter-s
 .icon img { width: 100%; height: 100%; object-fit: cover; }
 .icon.contacts { background: linear-gradient(160deg, #35cdb9, #127a70); }
 .icon.store { background: linear-gradient(160deg, #5b7be0, #2c3a87); }
+.icon.notes { background: linear-gradient(160deg, #ffd45e, #c98a12); }
+.icon.calculator { background: linear-gradient(160deg, #6d7392, #262a46); }
 .row .icon { width: 48px; height: 48px; border-radius: 14px; font-size: 24px; flex: none; }
 .row .icon + .grow span:last-child { white-space: normal; }
 .quiet { flex: none; min-height: 44px; padding: 0 16px; border-radius: 24px; background: var(--bubble); }
@@ -69,6 +71,7 @@ h1 { margin: 0 0 16px; font: 600 38px Bricolage, system-ui, sans-serif; letter-s
 .note small { font-weight: 400; color: #a9acc8; }
 
 .card { border-radius: 22px; background: var(--card); padding: 4px 16px; }
+.card:empty { display: none; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 0; text-align: left; border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -81,11 +84,36 @@ h1 { margin: 0 0 16px; font: 600 38px Bricolage, system-ui, sans-serif; letter-s
 .bubble.mine { align-self: flex-end; border-radius: 20px 20px 6px 20px; background: var(--hot); color: #1d0c05; }
 /* Not sticky: some game browsers place sticky boxes wrongly inside the scaled phone. */
 .compose { margin-top: auto; display: flex; gap: 8px; padding: 10px 0; background: var(--ground); }
+#boot { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; background: #0d0f20; pointer-events: none; animation: boot 1.2s ease forwards; }
+#boot img { width: 210px; }
+@keyframes boot { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+.about { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 0 8px; font-size: 12px; color: var(--soft); }
+.about img { width: 120px; }
+:root[data-mode=light] .about img { background: #0d0f20; padding: 8px 14px; border-radius: 14px; }
+#level-hud { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 20px; background: #1f2340f2; color: #f4f3fb; font-size: 12px; white-space: nowrap; }
+#level-hud.level { left: 8px; top: 197px; transform: none; display: block; width: 8px; height: 114px; padding: 0; border-radius: 8px; overflow: hidden; background: #ffffff33; box-shadow: 0 0 0 1px #00000040; }
+#level-hud { animation: hud 2.15s ease-in-out both; }
+@keyframes hud { 0% { opacity: 0; } 14%, 77% { opacity: 1; } 100% { opacity: 0; } }
+#level-hud i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--hot); transition: height .2s; }
+#phone.swap #level-hud.level { left: auto; right: 8px; }
+.banner { position: absolute; left: 10px; top: 46px; width: calc(100% - 20px); z-index: 4; }
+#mini #boot img { width: 96px; }
+#mini #boot { border-radius: 25px; }
+.offer { display: flex; justify-content: center; gap: 8px; padding: 10px 0; }
+.thread { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; }
+.who { min-height: 44px; justify-content: center; text-align: left; }
 input { font: inherit; width: 100%; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 18px; margin: 3px 0; border-radius: 24px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .go { flex: none; min-width: 44px; height: 44px; margin: 3px 0; padding: 0 16px; border-radius: 24px; background: var(--hot); color: #1d0c05; font-weight: 600; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 .choices button { min-height: 44px; border-radius: 14px; background: var(--card); border: 2px solid transparent; }
 .choices button[aria-pressed=true] { border-color: var(--hot); }
+.choices .swatch { display: block; width: 36px; height: 10px; margin: 0 auto 4px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff40; }
+textarea { font: inherit; width: 100%; flex: 1; min-height: 220px; box-sizing: border-box; padding: 14px 18px; margin: 0 0 8px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); color: var(--ink); resize: none; }
+.sum { font: 300 52px Bricolage, system-ui, sans-serif; text-align: right; min-height: 64px; margin: auto 4px 12px; white-space: nowrap; overflow: hidden; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.keys button { height: 66px; border-radius: 33px; background: var(--card); font-size: 24px; }
+.keys button.op { background: var(--hot); color: #1d0c05; }
+.keys button.wide { grid-column: span 2; }
 .choices .paper { height: 180px; padding: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; background: var(--card) center / cover no-repeat; }
 .paper span { padding: 6px 0; font-size: 13px; background: #000000a6; color: #fff; }
 h2 { margin: 16px 0 8px; font-size: 15px; font-weight: 600; }
@@ -104,8 +132,21 @@ h2 { margin: 16px 0 8px; font-size: 15px; font-weight: 600; }
 :root { --gloss: 1; }
 #phone { padding: 11px; box-shadow: inset 0 0 0 1px #ffffff55, 0 24px 60px #00000080; }
 #phone::before { content: ''; position: absolute; inset: 3px; border-radius: 55px; background: #050506; box-shadow: 0 0 0 1px #00000099; }
-#phone::after { content: ''; position: absolute; left: -3px; top: 168px; width: 3px; height: 34px; border-radius: 3px 0 0 3px; background: #3a3c45;
-                box-shadow: 0 58px #3a3c45, 0 112px #3a3c45; }
+/* The side buttons: a wide area to click, with a thin button showing just past the frame. */
+#keys button { position: absolute; left: -9px; width: 14px; height: 52px; z-index: 1; }
+#keys button::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 3px; border-radius: 3px 0 0 3px; background: #3a3c45; transition: background .25s, opacity .25s; }
+#keys button:hover::before { background: var(--hot); opacity: .8; }
+#keys button:active::before { left: 6px; width: 3px; }
+#mute { top: 150px; }
+#keys #mute { height: 32px; }
+#louder { top: 208px; }
+#quieter { top: 270px; }
+#keys #lock { top: 236px; height: 86px; left: auto; right: -9px; }
+#keys #lock::before { left: auto; right: 6px; border-radius: 0 3px 3px 0; }
+#phone.swap #keys button { left: auto; right: -9px; }
+#phone.swap #keys button::before { left: auto; right: 6px; border-radius: 0 3px 3px 0; }
+#phone.swap #keys #lock { right: auto; left: -9px; }
+#phone.swap #keys #lock::before { right: auto; left: 6px; border-radius: 3px 0 0 3px; }
 #glass { box-shadow: 0 0 0 1px #ffffff14; }
 #wallpaper::after { content: ''; position: absolute; inset: 0; background: #00000017; }
 .icon { position: relative; }
@@ -146,10 +187,17 @@ html.frost #dock, html.frost .note, html.frost .card, html.frost #tray, html.fro
 #miniDate { margin-top: 4px; font-size: 12px; color: #ffe3cf; }
 #miniNote { margin-top: 16px; font-size: 11px; text-align: left; overflow-wrap: anywhere; }
 #miniNote:not(:empty) { display: flex; flex-direction: column; padding: 7px 9px; border-radius: 12px; background: #1f2340e6; border: 1px solid #ffffff24; max-height: 84px; overflow: hidden; }
+/* The small view's side buttons are for looks: in play the mouse belongs to the game. */
+#mini::before, #mini::after { content: ''; position: absolute; width: 3px; }
+#mini::before { left: -3px; top: 54px; height: 61px; background: linear-gradient(#3a3c45 0 11px, #0000 11px 21px, #3a3c45 21px 39px, #0000 39px 43px, #3a3c45 43px); }
+#mini::after { right: -3px; top: 84px; height: 31px; background: #3a3c45; }
+/* Do not disturb lights its switch, so it can be seen at a glance. */
+#mini.quiet::before { background: linear-gradient(var(--hot) 0 11px, #0000 11px 21px, #3a3c45 21px 39px, #0000 39px 43px, #3a3c45 43px); }
+#miniMoon { position: absolute; top: 14px; left: 50%; width: 14px; height: 14px; margin-left: -7px; color: var(--hot); }
+#mini.swap::before { left: auto; right: -3px; }
+#mini.swap::after { right: auto; left: -3px; }
 #mini.movable, #phone.movable, #phone.movable #status { cursor: move; }
 #mini.movable, #phone.movable { outline: 2px dashed #ffffff80; outline-offset: 3px; }
-#minimise { position: absolute; right: 22px; bottom: 8px; width: 34px; height: 26px; z-index: 1; }
-#minimise::before { content: ''; display: block; width: 14px; height: 2px; margin: 0 auto; border-radius: 2px; background: currentColor; }
 
 /* Wide enough to grab, drawn thin. Takes the text colour, so it follows the theme. */
 #thumb { position: absolute; right: 0; width: 14px; z-index: 3; opacity: 0; pointer-events: none; touch-action: none; transition: opacity .3s; }

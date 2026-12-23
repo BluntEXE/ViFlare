@@ -5,11 +5,12 @@ local one = function(name, ...) return MySQL.scalar.await(SQL[name], { ... }) en
 Storage = {}
 
 -- Messages are numbered here: not every platform's database keeps numbering them by itself.
-local last = 0
+local last, lastNote = 0, 0
 
 function Storage.init()
     for _, s in ipairs(SQL_SCHEMA) do MySQL.query.await(s) end
     last = one('lastMessage') or 0
+    lastNote = one('lastNote') or 0
 end
 
 function Storage.numberOf(identifier) return one('numberOf', identifier) end
@@ -31,8 +32,27 @@ function Storage.unread(me) return one('unread', me) end
 function Storage.deleteConversation(me, other) q('hideSent', me, other) q('hideReceived', me, other) end
 function Storage.isBlocked(owner, number) return one('isBlocked', owner, number) ~= nil end
 function Storage.setBlocked(owner, number, on) q(on and 'block' or 'unblock', owner, number) end
+function Storage.notes(owner) return q('notes', owner) end
+function Storage.addNote(owner, body, at)
+    lastNote = lastNote + 1
+    local id = lastNote
+    q('addNote', id, owner, body, at)
+    return id
+end
+function Storage.editNote(owner, id, body, at) q('editNote', body, at, id, owner) end
+function Storage.deleteNote(owner, id) q('deleteNote', id, owner) end
 function Storage.installed(identifier) return q('installed', identifier) end
 function Storage.install(identifier, app) q('install', identifier, app) end
 function Storage.uninstall(identifier, app) q('uninstall', identifier, app) end
-function Storage.look(identifier) return q('look', identifier)[1] end
-function Storage.saveLook(identifier, l) q('saveLook', identifier, l.mode, l.theme, l.wallpaper, l.icons, l.carrier, l.frost and 1 or 0, l.dnd and 1 or 0, l.layout) end
+function Storage.look(identifier)
+    local look, prefs = q('look', identifier)[1], q('prefs', identifier)[1]
+    if prefs then
+        look = look or {}
+        look.sound, look.corner, look.volume, look.swap = prefs.sound, prefs.corner, prefs.volume, prefs.swap
+    end
+    return look
+end
+function Storage.saveLook(identifier, l)
+    q('saveLook', identifier, l.mode, l.theme, l.wallpaper, l.icons, l.carrier, l.frost and 1 or 0, l.dnd and 1 or 0, l.layout)
+    q('savePrefs', identifier, l.sound, l.corner, l.volume, l.swap and 1 or 0)
+end

@@ -1,7 +1,11 @@
 local apps = Core.registry()
 local allow = Core.limiter(Config.Rate.count, Config.Rate.seconds)
 local ready = false
-local choices = { themes = Config.Themes, wallpapers = Config.Wallpapers, icons = Config.IconPacks, carriers = Config.Carriers }
+local choices = { themes = Config.Themes, wallpapers = Config.Wallpapers, icons = Config.IconPacks, carriers = Config.Carriers,
+    -- A config.lua from before sounds has no list.
+    sounds = Config.Sounds or { { id = 'chime', name = 'Chime' }, { id = 'none', name = 'None' } },
+    boot = Config.BootScreen ~= false,
+    version = GetResourceMetadata and GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or nil }
 local numbers = {} -- online player -> number, so exports never wait on the database
 local services = {} -- name players can write to -> the resource that answers it
 
@@ -10,6 +14,8 @@ for _, a in ipairs({
     { id = 'contacts', name = 'Contacts', icon = '👥' },
     { id = 'store', name = 'App Store', icon = '🛍️' },
     { id = 'settings', name = 'Settings', icon = '⚙️' },
+    { id = 'notes', name = 'Notes', icon = '📝' },
+    { id = 'calculator', name = 'Calculator', icon = '🧮' },
 }) do
     a.api = 1
     apps.register(a, GetCurrentResourceName())
@@ -62,7 +68,7 @@ local function sendMessage(to, from, text)
     return true
 end
 
-local builtin = { contacts = true, messages = true, store = true, settings = true }
+local builtin = { contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true }
 
 -- The apps this player may see, with what they have of them. Copies: the registry's stay as they are.
 local function appsFor(p)
@@ -177,6 +183,24 @@ local handlers = {
             return {}
         end,
     },
+    notes = {
+        list = function(p) return { notes = Storage.notes(p.number) } end,
+        save = function(p, d)
+            local body = Core.text(d.body, 2000)
+            if not body or (d.id ~= nil and math.type(d.id) ~= 'integer') then return { error = 'invalid' } end
+            if d.id then
+                Storage.editNote(p.number, d.id, body, os.time())
+                return { id = d.id }
+            end
+            if #Storage.notes(p.number) >= 100 then return { error = 'full' } end
+            return { id = Storage.addNote(p.number, body, os.time()) }
+        end,
+        delete = function(p, d)
+            if math.type(d.id) ~= 'integer' then return { error = 'invalid' } end
+            Storage.deleteNote(p.number, d.id)
+            return {}
+        end,
+    },
     settings = {
         get = function(p) return { choices = choices, number = p.number } end,
         save = function(p, d)
@@ -185,6 +209,8 @@ local handlers = {
         end,
     },
 }
+-- A conversation can save its number without leaving Messages.
+handlers.messages.save = handlers.contacts.save
 
 RegisterNetEvent('viflare:req', function(reqId, app, name, data)
     local src = source

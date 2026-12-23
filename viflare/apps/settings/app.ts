@@ -14,11 +14,26 @@ viflare.app('settings', async (root, phone) => {
       await show();
     };
 
-    const picker = (title: string, key: 'theme' | 'wallpaper' | 'icons' | 'carrier', list: unknown) => {
+    // A theme's two main colours, read from its own stylesheet, so an owner's theme needs nothing extra.
+    const swatch = async (b: HTMLElement, id: string) => {
+      const css = await (await fetch(id === 'default' ? '../html/phone.css' : `../themes/${encodeURIComponent(id)}.css`)).text();
+      const colour = (name: string) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{3,8})`))?.[1];
+      const ground = colour('ground'), hot = colour('hot');
+      if (!ground || !hot) return;
+      const dot = el('span'); dot.className = 'swatch';
+      dot.style.background = `linear-gradient(90deg, ${ground} 50%, ${hot} 50%)`;
+      b.prepend(dot);
+    };
+
+    const picker = (title: string, key: 'theme' | 'wallpaper' | 'icons' | 'carrier' | 'sound' | 'corner', list: unknown) => {
       const box = el('div'); box.className = 'choices';
       for (const c of (Array.isArray(list) ? list : []) as Choice[]) {
-        const b = el('button', c.name, () => void save({ [key]: c.id }));
-        b.setAttribute('aria-pressed', String(look[key] === c.id));
+        const b = el('button', c.name, () => {
+          if (key === 'sound') phone.ring(c.id);
+          void save({ [key]: c.id });
+        });
+        b.setAttribute('aria-pressed', String((look[key] ?? '') === c.id));
+        if (key === 'theme') void swatch(b, c.id);
         // A wallpaper shows its picture, with the name underneath.
         if (key === 'wallpaper' && c.file) {
           b.className = 'paper';
@@ -57,7 +72,11 @@ viflare.app('settings', async (root, phone) => {
       toggle('Dark mode', look.mode === 'dark', { mode: look.mode === 'dark' ? 'light' : 'dark' }),
       toggle('Frosted panels', look.frost, { frost: !look.frost }),
       lock('Lock phone position', 4),
-      lock('Lock small view', 5), reset, mine);
+      lock('Lock small view', 5), toggle('Swap side buttons', !!look.swap, { swap: !look.swap }), reset, mine);
+
+    const about = el('div'); about.className = 'about';
+    const logo = el('img') as HTMLImageElement; logo.src = '../brand/logo.svg'; logo.alt = 'ViFlare';
+    about.append(logo, ...(r.choices?.version ? [el('span', `Version ${r.choices.version}`)] : []));
 
     root.replaceChildren(
       el('h1', 'Settings'), card,
@@ -65,6 +84,12 @@ viflare.app('settings', async (root, phone) => {
       ...picker('Wallpaper', 'wallpaper', r.choices?.wallpapers),
       ...picker('Icons', 'icons', r.choices?.icons),
       ...picker('Carrier', 'carrier', r.choices?.carriers),
+      ...picker('Sound', 'sound', r.choices?.sounds),
+      ...picker('Pop-ups while closed', 'corner', [
+        { id: '', name: 'Auto' }, { id: 'top-left', name: 'Top left' }, { id: 'top', name: 'Top' },
+        { id: 'top-right', name: 'Top right' }, { id: 'bottom-left', name: 'Bottom left' }, { id: 'bottom-right', name: 'Bottom right' },
+      ]),
+      about,
     );
   }
 

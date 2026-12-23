@@ -7,8 +7,14 @@
 </head>
 <body>
   <div id="toasts"></div>
-  <div id="mini" hidden><div><div id="miniWallpaper"></div><div id="miniClock"></div><div id="miniDate"></div><div id="miniNote"></div></div></div>
+  <div id="mini" hidden><div><div id="miniWallpaper"></div><svg id="miniMoon" hidden viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Do not disturb"><path d="M21 14.5A9.5 9.5 0 019.5 3a9.5 9.5 0 1011.5 11.5z"/></svg><div id="miniClock"></div><div id="miniDate"></div><div id="miniNote"></div></div></div>
   <div id="phone" hidden>
+    <div id="keys">
+      <button id="mute" aria-label="Do not disturb" title="Do not disturb"></button>
+      <button id="louder" aria-label="Volume up" title="Volume up"></button>
+      <button id="quieter" aria-label="Volume down" title="Volume down"></button>
+      <button id="lock" aria-label="Lock" title="Lock"></button>
+    </div>
     <div id="glass">
       <div id="wallpaper"></div>
       <button id="status" aria-label="Notifications"><span class="side"><span id="time"></span><span id="carrier"></span></span><i></i><span class="side"><span id="dot" hidden></span><svg id="moon" hidden width="12" height="12" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Do not disturb"><path d="M21 14.5A9.5 9.5 0 019.5 3a9.5 9.5 0 1011.5 11.5z"/></svg><svg id="signal" width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><rect y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="1" width="3" height="11" rx="1"/></svg><span id="battery" hidden><span id="level"></span><b><b id="fill"></b></b></span></span></button>
@@ -21,7 +27,6 @@
       </div>
       <main id="app" hidden></main>
       <button id="bar" aria-label="Home"><span></span></button>
-      <button id="minimise" aria-label="Minimise" title="Minimise"></button>
       <section id="tray" hidden aria-label="Notifications">
         <p id="network"></p>
         <div class="toggles"><button id="dnd" aria-pressed="false">Do not disturb</button><button id="clear">Clear all</button></div>

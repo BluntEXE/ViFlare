@@ -70,7 +70,14 @@ viflare.app('messages', async (root, phone) => {
     const name = names.get(number) ?? number;
     const head = el('div'); head.className = 'row';
     const back = el('button', '‹', () => void threads()); back.setAttribute('aria-label', 'Back to messages'); back.className = 'back';
-    const who = el('span', name); who.className = 'grow';
+    // As on a real phone, the name opens what you can do with this conversation.
+    const who = el('button', `${name} ›`, () => {
+      const open = block.hidden;
+      block.hidden = remove.hidden = !open;
+      options.hidden = !open && !unsaved;
+      who.setAttribute('aria-expanded', String(open));
+    });
+    who.className = 'grow who'; who.setAttribute('aria-expanded', 'false');
     const block = el('button', r.blocked ? 'Unblock' : 'Block', async () => {
       const s = await phone.call('block', { number, on: !r.blocked });
       if (s.error) return phone.notice("Couldn't change that");
@@ -85,7 +92,28 @@ viflare.app('messages', async (root, phone) => {
       await threads();
     });
     remove.className = 'quiet';
-    head.append(back, face(name), who, block, remove);
+    head.append(back, face(name), who);
+    // A number not in contacts can be saved from here, so its row always shows.
+    const unsaved = /^\d{3}-\d{4}$/.test(number) && !names.has(number);
+    const options = el('div'); options.className = 'offer'; options.hidden = !unsaved;
+    block.hidden = remove.hidden = true;
+    options.append(block, remove);
+    if (unsaved) {
+      const start = el('button', 'Save to contacts', () => {
+        const as = el('input'); as.placeholder = 'Name'; as.maxLength = 32;
+        const keep = el('button', 'Save', async () => {
+          const s = await phone.call('save', { number, name: as.value });
+          if (s.error) return phone.notice("Couldn't save");
+          names.set(number, as.value.trim());
+          await conversation(number);
+        });
+        keep.className = 'go';
+        options.replaceChildren(as, keep);
+        as.focus();
+      });
+      start.className = 'quiet';
+      options.append(start);
+    }
     const bubbles = list<{ sender: string; body: string }>(r.messages).reverse().map((m) => {
       const p = el('div', m.body);
       p.className = m.sender === r.number ? 'bubble mine' : 'bubble';
@@ -106,7 +134,8 @@ viflare.app('messages', async (root, phone) => {
       const note = el('p', "You can't reply to this sender."); note.className = 'soft';
       compose.replaceChildren(note);
     }
-    root.replaceChildren(head, ...bubbles, compose);
+    const thread = el('div'); thread.className = 'thread'; thread.append(...bubbles);
+    root.replaceChildren(head, options, thread, compose);
     compose.scrollIntoView();
   }
 

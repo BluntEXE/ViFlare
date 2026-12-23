@@ -113,6 +113,14 @@ function Core.look(wanted, choices)
         wallpaper = pick(choices.wallpapers, wanted.wallpaper),
         icons = pick(choices.icons, wanted.icons),
         carrier = pick(choices.carriers, wanted.carrier),
+        sound = pick(choices.sounds, wanted.sound),
+        -- Where this player's pop-ups appear. Empty: where the owner's config.lua puts them.
+        corner = ({ ['top-left'] = true, top = true, ['top-right'] = true, ['bottom-left'] = true, ['bottom-right'] = true })[wanted.corner]
+            and wanted.corner or '',
+        -- How loud the pop-up sound is, set with the volume buttons.
+        volume = (math.type(wanted.volume) == 'integer' and wanted.volume >= 0 and wanted.volume <= 100) and wanted.volume or 100,
+        -- Side buttons mirrored: volume on the right, lock on the left.
+        swap = wanted.swap == true or wanted.swap == 1,
         frost = wanted.frost == true or wanted.frost == 1,
         dnd = wanted.dnd == true or wanted.dnd == 1,
         -- Where the player put the phone and its small view: "x,y,x,y,locked,locked". Empty: as shipped.

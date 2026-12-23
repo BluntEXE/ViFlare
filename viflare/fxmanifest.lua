@@ -3,7 +3,7 @@ game 'gta5'
 lua54 'yes'
 name 'viflare'
 description 'ViFlare: a base phone for FiveM-style servers'
-version '0.1.0'
+version '0.2.0'
 
 dependency 'oxmysql'
 
@@ -21,5 +21,5 @@ ui_page 'html/index.html'
 files {
     'html/*.html', 'html/*.js', 'html/*.css', 'html/fonts/*.woff2',
     'apps/*/*.js', 'apps/*/*.png',
-    'themes/*.css', 'wallpapers/*', 'icons/*/*',
+    'themes/*.css', 'wallpapers/*', 'icons/*/*', 'sounds/*', 'brand/*',
 }

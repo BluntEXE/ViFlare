@@ -63,7 +63,7 @@ The function runs each time the player opens the app. `root` is an empty box; fi
 | `el(tag, text, onclick)` | Makes an element. Text is never read as HTML. |
 | `notice(text)` | A short message at the bottom of your screen. |
 | `home()`, `open(id)` | Leaves your app. |
-| `look()` | The player's mode, theme, wallpaper, icons, carrier and frost. |
+| `look()` | The player's mode, theme, wallpaper, icons, carrier and frost. `volume` (0 to 100) is what the side buttons set: play your app's sounds at that level. |
 | `apps()`, `icon(app)` | The apps the player can see, and an app's icon element. |
 
 `setLook` and `setInstalled` exist for Settings and the App Store. Leave them alone.

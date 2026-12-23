@@ -1,6 +1,6 @@
 # Making ViFlare yours
 
-Carriers, themes, wallpapers and icon packs need no code changes: add a file where one is needed, add a line to `viflare/config.lua`, then restart the resource. Players pick them in Settings. The first entry in each list is the default.
+Carriers, themes, wallpapers, icon packs and sounds need no code changes: add a file where one is needed, add a line to `viflare/config.lua`, then restart the resource. Players pick them in Settings. The first entry in each list is the default.
 
 To add apps, see [APPS.md](APPS.md).
 
@@ -49,6 +49,23 @@ A theme can restyle anything else, such as `#dock`, `#clock` or `.icon.messages`
 
 Settings shows it as a thumbnail. The same picture is used on the small lock screen. Keep the top third calm so the clock can be read.
 
+## Sounds
+
+The pop-up sound.
+
+1. Put a short sound in `viflare/sounds/` (OGG).
+2. Add `{ id = 'horn', name = 'Horn', file = 'horn.ogg' }` to `Sounds`.
+
+An entry with no `file` plays the built-in chime, and the id `none` is silent. A file that cannot play falls back to the chime. Do not disturb silences every sound. Keep the list's first entry as the one new players should have.
+
+## Notes and calculator
+
+Both are on by default. A `config.lua` from an earlier version does not list them: add `notes = true, calculator = true` to `Config.Apps`. Remove either line to turn that app off.
+
+## Theme colours in Settings
+
+Each theme shows a swatch made from the `--ground` and `--hot` hex colours in its stylesheet. A theme without them shows just its name.
+
 ## Icon packs
 
 1. Create `viflare/icons/<pack id>/`.
@@ -64,7 +81,9 @@ A pack does not need every app. A missing picture falls back to the usual icon.
 | `Key` | One press opens or minimises; two quick presses close. Players who have played before may keep their old key | `'UP'` |
 | `StartMinimised` | Show the small lock screen as soon as a player joins | `true` |
 | `BlockGamePhone` | Keep the game's own phone from opening | `true` |
-| `Notifications` | Where pop-ups appear while the phone is put away: `'top-left'`, `'top'`, `'top-right'`, `'bottom-left'` or `'bottom-right'` | `'top-right'` |
+| `Notifications` | Where pop-ups appear while the phone is put away, unless a player picks a corner in Settings: `'top-left'`, `'top'`, `'top-right'`, `'bottom-left'` or `'bottom-right'` | `'top-right'` |
+| `BootScreen` | The ViFlare logo for about a second when the phone first appears | `true` |
+| `ShowDelay` | Seconds the phone waits after the player is in the world | `5` |
 | `NumberPrefix` | Start of new phone numbers. Existing numbers do not change | `'555'` |
 | `Apps` | Only apps set `true` here are shown | built-ins and `taxi` |
 | `Preinstalled` | Add-on apps everyone has; the rest come from the App Store | none |

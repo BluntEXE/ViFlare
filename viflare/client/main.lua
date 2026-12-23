@@ -29,8 +29,23 @@ end
 
 -- No phone over the pause menu or while dead. VI has no native for the big map: check in game (Task 8).
 local off = {} -- resources that have switched the phone off
+-- Nothing of the phone shows until the player is in the world: ped there, loading screen gone, faded in.
+-- Once in, it stays in, so a later fade does not hide the phone. A platform without these checks, or one
+-- that never says yes, gets the phone anyway.
+-- The game says so while the world is still drawing in, so the phone then waits Config.ShowDelay seconds.
+local arrived, since, ready_at = false, GetGameTimer(), nil
+local function inWorld()
+    if arrived then return true end
+    local ok, ready = pcall(function()
+        return PlayerPedId() ~= 0 and not GetIsLoadingScreenActive() and IsScreenFadedIn()
+    end)
+    if not ready_at and (not ok or ready) then ready_at = GetGameTimer() end
+    arrived = (ready_at ~= nil and GetGameTimer() - ready_at >= (Config.ShowDelay or 5) * 1000) or GetGameTimer() - since > 180000
+    return arrived
+end
+
 local function blocked()
-    return next(off) ~= nil or IsPauseMenuActive() or IsPlayerDead(PlayerId())
+    return not inWorld() or next(off) ~= nil or IsPauseMenuActive() or IsPlayerDead(PlayerId())
 end
 
 local minimised = false
@@ -166,7 +181,10 @@ local function hello()
             SendNUIMessage({ type = 'close', mini = true })
         end
         if r.unread > 0 then
-            SendNUIMessage({ type = 'notify', app = 'messages', title = 'Messages', text = r.unread .. ' unread' })
+            CreateThread(function()
+                while not inWorld() do Wait(500) end
+                SendNUIMessage({ type = 'notify', app = 'messages', title = 'Messages', text = r.unread .. ' unread' })
+            end)
         end
     end)
 end

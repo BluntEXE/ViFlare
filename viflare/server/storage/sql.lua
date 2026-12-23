@@ -4,6 +4,9 @@ SQL_SCHEMA = {
     'CREATE TABLE IF NOT EXISTS viflare_messages (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, hid_sender INTEGER NOT NULL DEFAULT 0, hid_recipient INTEGER NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS viflare_blocked (owner TEXT NOT NULL, number TEXT NOT NULL, PRIMARY KEY (owner, number))',
     'CREATE TABLE IF NOT EXISTS viflare_settings (identifier TEXT PRIMARY KEY, mode TEXT NOT NULL, theme TEXT NOT NULL, wallpaper TEXT NOT NULL, icons TEXT NOT NULL, carrier TEXT NOT NULL, frost INTEGER NOT NULL DEFAULT 0, dnd INTEGER NOT NULL DEFAULT 0, layout TEXT NOT NULL DEFAULT \'\')',
+    -- Its own table: a column added to viflare_settings would not reach a table an earlier version made.
+    'CREATE TABLE IF NOT EXISTS viflare_prefs (identifier TEXT PRIMARY KEY, sound TEXT NOT NULL, corner TEXT NOT NULL, volume INTEGER NOT NULL, swap INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS viflare_notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_apps (identifier TEXT NOT NULL, app TEXT NOT NULL, PRIMARY KEY (identifier, app))',
 }
 
@@ -21,6 +24,8 @@ SQL = {
     conversation = 'SELECT ' .. COLS .. ' FROM viflare_messages WHERE (sender = ? AND recipient = ? AND hid_sender = 0) OR (sender = ? AND recipient = ? AND hid_recipient = 0) ORDER BY id DESC LIMIT 100',
     recent = 'SELECT ' .. COLS .. ' FROM viflare_messages WHERE (sender = ? AND hid_sender = 0) OR (recipient = ? AND hid_recipient = 0) ORDER BY id DESC LIMIT 500',
     markSeen = 'UPDATE viflare_messages SET seen = 1 WHERE recipient = ? AND sender = ?',
+    prefs = 'SELECT sound, corner, volume, swap FROM viflare_prefs WHERE identifier = ?',
+    savePrefs = 'REPLACE INTO viflare_prefs (identifier, sound, corner, volume, swap) VALUES (?, ?, ?, ?, ?)',
     look = 'SELECT mode, theme, wallpaper, icons, carrier, frost, dnd, layout FROM viflare_settings WHERE identifier = ?',
     unread = 'SELECT COUNT(*) FROM viflare_messages WHERE recipient = ? AND seen = 0 AND hid_recipient = 0',
     hideSent = 'UPDATE viflare_messages SET hid_sender = 1 WHERE sender = ? AND recipient = ?',
@@ -28,6 +33,11 @@ SQL = {
     isBlocked = 'SELECT 1 FROM viflare_blocked WHERE owner = ? AND number = ?',
     block = 'REPLACE INTO viflare_blocked (owner, number) VALUES (?, ?)',
     unblock = 'DELETE FROM viflare_blocked WHERE owner = ? AND number = ?',
+    notes = 'SELECT id, body, updated_at FROM viflare_notes WHERE owner = ? ORDER BY updated_at DESC, id DESC LIMIT 100',
+    addNote = 'INSERT INTO viflare_notes (id, owner, body, updated_at) VALUES (?, ?, ?, ?)',
+    editNote = 'UPDATE viflare_notes SET body = ?, updated_at = ? WHERE id = ? AND owner = ?',
+    deleteNote = 'DELETE FROM viflare_notes WHERE id = ? AND owner = ?',
+    lastNote = 'SELECT MAX(id) FROM viflare_notes',
     installed = 'SELECT app FROM viflare_apps WHERE identifier = ?',
     install = 'REPLACE INTO viflare_apps (identifier, app) VALUES (?, ?)',
     uninstall = 'DELETE FROM viflare_apps WHERE identifier = ? AND app = ?',

@@ -2,7 +2,8 @@ Config = {
     Key = 'UP', -- arrow up, the usual phone key
     NumberPrefix = '555',
     -- An app shows only if it is true here, add-on apps included.
-    Apps = { contacts = true, messages = true, store = true, settings = true, taxi = true },
+    Apps = { contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true,
+             taxi = true },
     -- Add-on apps every player has already. The rest they get from the App Store.
     Preinstalled = {},
     Rate = { count = 20, seconds = 5 },
@@ -21,9 +22,21 @@ Config = {
         { id = 'default', name = 'Flare' },
         { id = 'neon', name = 'Neon' },           -- themes/neon.css
     },
+    -- Seconds the phone stays hidden after the game says the player is in the world. Raise it if the
+    -- world is still drawing when the phone appears.
+    ShowDelay = 5,
+    -- The ViFlare logo for about a second, the first time a player opens the phone. false: none.
+    BootScreen = true,
     Wallpapers = {
         { id = 'sunset', name = 'Sunset', file = 'sunset.svg' },  -- wallpapers/sunset.svg
         { id = 'grid', name = 'Grid', file = 'grid.svg' },
+        { id = 'flare', name = 'Flare', file = 'flare.svg' },
+    },
+    -- The pop-up sound. An entry with no file is the built-in chime; 'none' is silent.
+    Sounds = {
+        { id = 'chime', name = 'Chime' },
+        { id = 'bell', name = 'Bell', file = 'bell.ogg' },  -- sounds/bell.ogg
+        { id = 'none', name = 'None' },
     },
     -- Network names shown in the status bar. Use made-up names, not real brands.
     Carriers = {

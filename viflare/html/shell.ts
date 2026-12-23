@@ -10,12 +10,16 @@
     messages: 'M4 5h16v11H10l-5 4v-4H4z',
     store: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2',
     settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4',
+    notes: 'M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4',
+    calculator: 'M6 3h12v18H6zM9 7h6M9 12h0M12 12h0M15 12h0M9 16h0M12 16h0M15 16h0',
   };
   let apps: App[] = [];
   let notes: Note[] = [];
   let current: App | null = null;
-  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '' };
-  let choices: { wallpapers: Choice[]; icons: Choice[]; carriers: Choice[] } = { wallpapers: [], icons: [], carriers: [] };
+  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '', sound: 'chime', corner: '', volume: 100, swap: false };
+  let serverCorner = 'top-right';
+  const placeToasts = () => { $('toasts').dataset.corner = look.corner || serverCorner; };
+  let choices: { wallpapers: Choice[]; icons: Choice[]; carriers: Choice[]; sounds: Choice[] } = { wallpapers: [], icons: [], carriers: [], sounds: [] };
   let quiet = false;
 
   window.viflare = { app: (id, mount) => { mounts.set(id, mount); } };
@@ -45,6 +49,9 @@
     document.documentElement.classList.toggle('frost', look.frost);
     readLayout();
     place();
+    placeToasts();
+    $('phone').classList.toggle('swap', !!look.swap);
+    $('mini').classList.toggle('swap', !!look.swap);
     const css = $('theme') as HTMLLinkElement;
     if (look.theme === 'default') css.removeAttribute('href');
     else css.href = `../themes/${encodeURIComponent(look.theme)}.css`;
@@ -62,23 +69,48 @@
   document.addEventListener('pointerdown', () => void player().resume());
 
   // A short two-note chime, made here so no sound file is needed.
+  const loudness = () => (look.volume ?? 100) / 100;
   function chime() {
     const out = player();
     if (out.state !== 'running') return;
     const tone = out.createOscillator(), volume = out.createGain();
     tone.frequency.setValueAtTime(880, out.currentTime);
     tone.frequency.setValueAtTime(1320, out.currentTime + 0.12);
-    volume.gain.setValueAtTime(0.08, out.currentTime);
-    volume.gain.exponentialRampToValueAtTime(0.001, out.currentTime + 0.35);
+    volume.gain.setValueAtTime(0.08 * loudness() + 0.0001, out.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.00005, out.currentTime + 0.35);
     tone.connect(volume).connect(out.destination);
     tone.start();
     tone.stop(out.currentTime + 0.35);
   }
 
+  // The player's pop-up sound: a file the owner listed, or the built-in chime (also if the file won't play).
+  function ring(id = look.sound) {
+    if (!loudness()) return;
+    if (id === 'none') return;
+    const file = choices.sounds.find((s) => s.id === id)?.file;
+    if (!file) return chime();
+    void playFile(file).catch((e) => { console.log(`viflare: ${file} did not play: ${e}`); chime(); });
+  }
+
+  // Fetched and played like the chime: an <audio> element cannot read a resource's files in every game browser.
+  async function playFile(file: string) {
+    const out = player();
+    if (out.state !== 'running') return;
+    const res = await fetch(`../sounds/${encodeURIComponent(file)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const source = out.createBufferSource();
+    source.buffer = await out.decodeAudioData(await res.arrayBuffer());
+    const gain = out.createGain();
+    gain.gain.value = loudness();
+    source.connect(gain).connect(out.destination);
+    source.start();
+  }
+
   // While a text box has the cursor, the keys are for typing, not walking.
   const typing = (on: boolean) => { if (inGame) void native('typing', { on }).catch(() => {}); };
-  document.addEventListener('focusin', (e) => { if (e.target instanceof HTMLInputElement) typing(true); });
-  document.addEventListener('focusout', (e) => { if (e.target instanceof HTMLInputElement) typing(false); });
+  const box = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+  document.addEventListener('focusin', (e) => { if (box(e.target)) typing(true); });
+  document.addEventListener('focusout', (e) => { if (box(e.target)) typing(false); });
 
   function home() {
     thumb.className = '';
@@ -112,6 +144,7 @@
     },
     look: () => look,
     setLook,
+    ring,
     el,
     notice: (text) => {
       const node = el('div', text);
@@ -176,8 +209,9 @@
       b.append(icon(app), ...(label ? [el('span', app.name)] : []));
       return b;
     };
-    $('dock').replaceChildren(...apps.filter((a) => a.builtin).map((a) => button(a, false)));
-    $('grid').replaceChildren(...apps.filter((a) => !a.builtin && a.installed).map((a) => button(a, true)));
+    const docked = (a: App) => a.builtin && ['messages', 'contacts', 'store', 'settings'].includes(a.id);
+    $('dock').replaceChildren(...apps.filter(docked).map((a) => button(a, false)));
+    $('grid').replaceChildren(...apps.filter((a) => !docked(a) && a.installed).map((a) => button(a, true)));
   }
 
   function card(n: Note) {
@@ -260,6 +294,7 @@
   function showMini() {
     const open = !$('phone').hidden;
     $('mini').hidden = open ? spot.lockMini : !mini || covered;
+    if (!open && !$('mini').hidden) boot($('mini').firstElementChild!, 'mark');
   }
 
   let dragged = false;
@@ -342,7 +377,55 @@
     window.addEventListener('pointerup', up);
   });
 
-  $('minimise').onclick = () => { mini = true; hide(); void native('close', { mini: true }); };
+  // The side buttons, as on a real phone. Pressing one is not a drag of the phone.
+  $('keys').onpointerdown = (e) => e.stopPropagation();
+  $('lock').onclick = () => putAway(true);
+  $('mute').onclick = () => {
+    setQuiet(!quiet);
+    saveLook();
+    hud(quiet ? 'Do not disturb on' : 'Do not disturb off');
+  };
+  const volume = (step: number) => {
+    look.volume = Math.min(100, Math.max(0, (look.volume ?? 100) + step));
+    saveLook();
+    hud(look.volume ? 'Volume' : 'Silent', look.volume);
+    ring();
+  };
+  $('louder').onclick = () => volume(20);
+  $('quieter').onclick = () => volume(-20);
+  function hud(words: string, level?: number) {
+    const showing = document.getElementById('level-hud');
+    showing?.remove();
+    const box = el('div');
+    box.id = 'level-hud';
+    // Pressed again while it shows: skip the fade in, so it does not blink.
+    if (showing) box.style.animationDelay = '-0.3s';
+    if (level === undefined) box.append(el('span', words));
+    else {
+      // Upright, on the screen edge beside the volume buttons.
+      box.className = 'level';
+      box.setAttribute('role', 'img');
+      box.setAttribute('aria-label', `${words} ${level}%`);
+      const fill = el('i');
+      fill.style.height = `${level}%`;
+      box.append(fill);
+    }
+    flash($('glass'), box, 2150);
+  }
+
+  // The logo, the first time the phone is opened since the player joined. It never takes a click.
+  let booted = false;
+  // Wherever the phone first appears: the small view (icon alone) or the full phone.
+  function boot(on: Element = $('glass'), art = 'logo') {
+    if (booted) return;
+    booted = true;
+    if ((choices as { boot?: boolean }).boot === false) return;
+    const screen = el('div');
+    screen.id = 'boot';
+    screen.append(picture(`../brand/${art}.svg`));
+    on.append(screen);
+    setTimeout(() => screen.remove(), 1200);
+  }
 
   function hide() {
     $('phone').hidden = true;
@@ -360,6 +443,7 @@
       setQuiet(look.dnd);
       tick();
       $('phone').hidden = false;
+      boot();
       mini = false;
       showMini();
       if (!current) home();
@@ -368,7 +452,7 @@
     } else if (d.type === 'close') { mini = d.mini === true; hide(); }
     else if (d.type === 'look') { choices = d.choices; setLook(d.look); }
     else if (d.type === 'quiet') setQuiet(d.on === true);
-    else if (d.type === 'time') { ownKey = String(d.key ?? '').toUpperCase(); $('toasts').dataset.corner = d.corner ?? 'top-right'; game = d; covered = d.blocked === true; tick(); showMini(); }
+    else if (d.type === 'time') { ownKey = String(d.key ?? '').toUpperCase(); serverCorner = d.corner ?? 'top-right'; placeToasts(); game = d; covered = d.blocked === true; tick(); showMini(); }
     else if (d.type === 'notify') {
       // Nothing from an app the player hasn't got.
       if (apps.some((a) => a.id === d.app && !a.installed)) return;
@@ -376,10 +460,18 @@
       // Nothing to keep for a text that arrives with Messages already open.
       if (!(d.app === 'messages' && current?.id === 'messages')) notes = [n, ...notes].slice(0, 30);
       showNotes();
-      if (!quiet) chime();
-      // The home screen already shows the newest one.
-      // The small view already shows it.
-      if (!quiet && $('mini').hidden && ($('phone').hidden || current)) {
+      if (!quiet) ring();
+      // In an app: a banner on the phone, as a real one does. The home screen already shows the newest.
+      // Put away: the small view shows it, so a pop-up only when the phone is closed altogether.
+      if (quiet) return;
+      if (!$('phone').hidden) {
+        if (!current) return;
+        const banner = card(n);
+        banner.classList.add('banner');
+        banner.addEventListener('click', () => banner.remove());
+        $('glass').querySelector('.banner')?.remove();
+        flash($('glass'), banner, 5000);
+      } else if ($('mini').hidden && !covered) {
         const node = el('div');
         node.className = 'note';
         node.append(el('b', d.title), el('span', d.text));
@@ -403,6 +495,8 @@
     look.dnd = on;
     $('dnd').setAttribute('aria-pressed', String(on));
     $('moon').toggleAttribute('hidden', !on);
+    $('mini').classList.toggle('quiet', on);
+    $('miniMoon').toggleAttribute('hidden', !on);
     showNotes();
   }
   $('dnd').onclick = () => {
@@ -422,7 +516,7 @@
   }
   window.addEventListener('keydown', (e) => {
     const wanted = ownKey.length > 1 && !/^F\d+$/.test(ownKey) ? `ARROW${ownKey}` : ownKey;
-    if (!ownKey || e.repeat || e.key.toUpperCase() !== wanted || (e.target as Element).closest?.('input')) return;
+    if (!ownKey || e.repeat || e.key.toUpperCase() !== wanted || (e.target as Element).closest?.('input, textarea')) return;
     // Not on screen yet: this is the second press, straight after the one that opened it.
     if ($('phone').hidden || pressed) return putAway(false);
     pressed = setTimeout(() => putAway(true), 200);
@@ -454,9 +548,11 @@
   // Browser preview only: fake server answers.
   const mockChoices = {
     themes: [{ id: 'default', name: 'Flare' }, { id: 'neon', name: 'Neon' }],
-    wallpapers: [{ id: 'sunset', name: 'Sunset', file: 'sunset.svg' }, { id: 'grid', name: 'Grid', file: 'grid.svg' }],
+    wallpapers: [{ id: 'sunset', name: 'Sunset', file: 'sunset.svg' }, { id: 'grid', name: 'Grid', file: 'grid.svg' }, { id: 'flare', name: 'Flare', file: 'flare.svg' }],
     icons: [{ id: 'default', name: 'Colour' }, { id: 'mono', name: 'Mono', ext: 'svg' }],
     carriers: [{ id: 'flare', name: 'FlareCell' }, { id: 'tide', name: 'Tide' }],
+    version: '0.2.0',
+    sounds: [{ id: 'chime', name: 'Chime' }, { id: 'bell', name: 'Bell', file: 'bell.ogg' }, { id: 'none', name: 'None' }],
   };
   function mock({ app, name }: { app: string; name: string }) {
     const answers: Record<string, unknown> = {
@@ -465,13 +561,15 @@
       'messages/open': { number: '555-0001', blocked: false, messages: [{ sender: '555-0002', body: 'You still on for the docks tonight?' }, { sender: '555-0001', body: 'Yeah, one new scratch' }, { sender: '555-0002', body: 'Did you get the bike back?' }] },
       'messages/send': { message: {} },
       'settings/get': { look, choices: mockChoices, number: '555-0001' },
+      'notes/list': { notes: [{ id: 1, body: 'Garage code 4412\nAsk Bea about the bike' }, { id: 2, body: 'Docks, 9pm' }] },
+      'notes/save': { id: 3 },
     };
     return answers[`${app}/${name}`] ?? {};
   }
 
   if (!inGame) {
     window.postMessage({ type: 'open', number: '555-0001', look, choices: mockChoices, apps: [
-      ...[['messages', 'Messages'], ['contacts', 'Contacts'], ['store', 'App Store'], ['settings', 'Settings']]
+      ...[['messages', 'Messages'], ['contacts', 'Contacts'], ['store', 'App Store'], ['settings', 'Settings'], ['notes', 'Notes'], ['calculator', 'Calculator']]
         .map(([id, name]) => ({ id, name, icon: '•', description: '', builtin: true, preinstalled: false, installed: true })),
       { id: 'taxi', name: 'Taxi', icon: '🚕', description: 'Call a cab to where you are', builtin: false, preinstalled: false, installed: false },
       { id: 'garage', name: 'Garage', icon: '🚗', description: 'Find your parked cars', builtin: false, preinstalled: false, installed: false },
