@@ -1,9 +1,23 @@
 Config = {
     Key = 'UP', -- arrow up, the usual phone key
     NumberPrefix = '555',
+    -- Admins (the viflare.update permission) can update ViFlare from Settings. false: never.
+    Updates = true,
     -- An app shows only if it is true here, add-on apps included.
-    Apps = { contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true,
+    Apps = { calls = true, camera = true, photos = true, contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true,
              taxi = true },
+    -- People standing close hear your side of a phone call, as they would in real life. false: only the
+    -- player you rang hears you.
+    CallsHeardNearby = true,
+    -- Discord roles players may ping when sharing a photo: { PD = 'role id' }. Empty: no Notify row.
+    -- The webhook goes in server.cfg: set viflare_discord_webhook "https://discord.com/api/webhooks/..."
+    PhotoPings = {},
+    -- The home screen a player starts with, before they arrange their own. The dock holds up to five.
+    -- A folder is { name = 'Tools', apps = { 'notes', 'calculator' } }. Apps not listed are added at the end.
+    Home = {
+        dock = { 'calls', 'messages', 'contacts', 'store', 'settings' },
+        grid = {},
+    },
     -- Add-on apps every player has already. The rest they get from the App Store.
     Preinstalled = {},
     Rate = { count = 20, seconds = 5 },

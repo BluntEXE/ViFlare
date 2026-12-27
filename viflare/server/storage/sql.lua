@@ -6,8 +6,10 @@ SQL_SCHEMA = {
     'CREATE TABLE IF NOT EXISTS viflare_settings (identifier TEXT PRIMARY KEY, mode TEXT NOT NULL, theme TEXT NOT NULL, wallpaper TEXT NOT NULL, icons TEXT NOT NULL, carrier TEXT NOT NULL, frost INTEGER NOT NULL DEFAULT 0, dnd INTEGER NOT NULL DEFAULT 0, layout TEXT NOT NULL DEFAULT \'\')',
     -- Its own table: a column added to viflare_settings would not reach a table an earlier version made.
     'CREATE TABLE IF NOT EXISTS viflare_prefs (identifier TEXT PRIMARY KEY, sound TEXT NOT NULL, corner TEXT NOT NULL, volume INTEGER NOT NULL, swap INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS viflare_home (identifier TEXT PRIMARY KEY, home TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_notes (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_apps (identifier TEXT NOT NULL, app TEXT NOT NULL, PRIMARY KEY (identifier, app))',
+    'CREATE TABLE IF NOT EXISTS viflare_photos (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, taken_at INTEGER NOT NULL, data MEDIUMTEXT NOT NULL, thumb MEDIUMTEXT NOT NULL)',
 }
 
 local COLS = 'id, sender, recipient, body, created_at, seen'
@@ -26,6 +28,8 @@ SQL = {
     markSeen = 'UPDATE viflare_messages SET seen = 1 WHERE recipient = ? AND sender = ?',
     prefs = 'SELECT sound, corner, volume, swap FROM viflare_prefs WHERE identifier = ?',
     savePrefs = 'REPLACE INTO viflare_prefs (identifier, sound, corner, volume, swap) VALUES (?, ?, ?, ?, ?)',
+    home = 'SELECT home FROM viflare_home WHERE identifier = ?',
+    saveHome = 'REPLACE INTO viflare_home (identifier, home) VALUES (?, ?)',
     look = 'SELECT mode, theme, wallpaper, icons, carrier, frost, dnd, layout FROM viflare_settings WHERE identifier = ?',
     unread = 'SELECT COUNT(*) FROM viflare_messages WHERE recipient = ? AND seen = 0 AND hid_recipient = 0',
     hideSent = 'UPDATE viflare_messages SET hid_sender = 1 WHERE sender = ? AND recipient = ?',
@@ -42,4 +46,9 @@ SQL = {
     install = 'REPLACE INTO viflare_apps (identifier, app) VALUES (?, ?)',
     uninstall = 'DELETE FROM viflare_apps WHERE identifier = ? AND app = ?',
     saveLook = 'REPLACE INTO viflare_settings (identifier, mode, theme, wallpaper, icons, carrier, frost, dnd, layout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    photos = 'SELECT id, taken_at, thumb FROM viflare_photos WHERE owner = ? ORDER BY id DESC',
+    photo = 'SELECT data FROM viflare_photos WHERE owner = ? AND id = ?',
+    addPhoto = 'INSERT INTO viflare_photos (id, owner, taken_at, data, thumb) VALUES (?, ?, ?, ?, ?)',
+    deletePhoto = 'DELETE FROM viflare_photos WHERE owner = ? AND id = ?',
+    lastPhoto = 'SELECT MAX(id) FROM viflare_photos',
 }

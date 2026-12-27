@@ -123,6 +123,8 @@ function Core.look(wanted, choices)
         swap = wanted.swap == true or wanted.swap == 1,
         frost = wanted.frost == true or wanted.frost == 1,
         dnd = wanted.dnd == true or wanted.dnd == 1,
+        -- The home screen as the player arranged it, read and checked by the page. Empty: the owner's.
+        home = type(wanted.home) == 'string' and #wanted.home <= 4000 and wanted.home or '',
         -- Where the player put the phone and its small view: "x,y,x,y,locked,locked". Empty: as shipped.
         layout = type(wanted.layout) == 'string' and #wanted.layout <= 40
             and wanted.layout:match('^%-?%d+,%-?%d+,%-?%d+,%-?%d+,[01],[01]$') or '',

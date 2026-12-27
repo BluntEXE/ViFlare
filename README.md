@@ -2,7 +2,7 @@
 
 # ViFlare
 
-A base phone for FiveM-style game servers. Players get messages, contacts, notes and a calculator; you add your own apps.
+A base phone for FiveM-style game servers. Players get calls, messages, contacts, a camera, notes and a calculator; you add your own apps.
 
 <p>
   <img src="docs/images/home.png" width="190" alt="Home screen">
@@ -16,6 +16,9 @@ A base phone for FiveM-style game servers. Players get messages, contacts, notes
 ## What is in it
 
 - **Messages and contacts:** texts between players and from your scripts, unread notes for what you missed, block and delete, and saving a number from a conversation.
+- **Calls:** ring a contact or a number, with a home screen players arrange themselves.
+- **Camera and Photos:** what you see through the phone is the photo, with optional sharing to your Discord.
+- **Updates from the phone:** admins update ViFlare from Settings.
 - **Notes and a calculator.**
 - **Behaves like a phone:** a small lock screen while you play, side buttons for Do Not Disturb, volume and lock, banners over open apps, and a choice of notification sound.
 - **Personal:** themes, wallpapers, icon packs, carriers, light or dark, drag it where you want it.
@@ -31,13 +34,11 @@ To try it without building anything, download the zip from this repository's **R
 4. Set the key (arrow up by default: one press opens or minimises, a double press closes), number prefix and which apps show in `viflare/config.lua`. The phone stays shut in the pause menu and while dead. Some platforms do not report the big map, so the phone cannot hide for it there. If your platform has its own phone, turn it off.
 5. If the cursor does not appear when the phone opens, set `WalkWhileOpen = false` in `viflare/config.lua`. Some platforms hide it otherwise.
 
-## Upgrading from 0.1.0
+## Upgrading from 0.1.0 or 0.2.0
 
-Replace the `viflare` folder and keep your `config.lua`. New database tables are made when it starts. Add these to your `config.lua` to get what is new:
+Replace the `viflare` folder once by hand and keep your `config.lua`; from then on admins can update from the phone (see Updates). New database tables are made when it starts. Calls, Camera and Photos switch themselves on. `CallsHeardNearby`, `PhotoPings`, `Home` and `Updates` are new in `config.lua`; add them only if you want to change them.
 
-- `notes = true, calculator = true` in `Config.Apps`
-- the `Sounds` list, and the `flare` entry in `Wallpapers` (copy both from the new `config.lua`)
-- `ShowDelay` and `BootScreen`, only if you want to change them
+Coming from 0.1.0, also add `notes = true, calculator = true` to `Config.Apps`, and copy the `Sounds` list and the `flare` entry in `Wallpapers` from the new `config.lua`.
 
 ## Your data
 
@@ -58,6 +59,45 @@ Players pick a theme, wallpaper, icon pack, carrier, sound and pop-up corner in 
 A theme is a stylesheet running in the phone's page. Install only ones you trust, and only art you have the right to use.
 
 The full guide is [docs/CUSTOMISING.md](docs/CUSTOMISING.md).
+
+## Calls
+
+The Phone app calls another player from your contacts or by number. Only the two of you hear each other, at full volume at any distance, and you hold your push-to-talk key to speak. `/answer` and `/hangup` work with the phone away. Do not disturb and blocked numbers never ring.
+
+Sound needs VI:MP's voice natives. A `config.lua` from before needs `calls = true` in `Config.Apps`. A call takes voice target 30 and returns to plain proximity when it ends, so a radio resource may need switching on again.
+
+## Arranging the home screen
+
+Hold an icon until the icons wiggle, then drag it. Drop it on another app to make a folder, or drag it into or out of the dock (up to five). Tap a folder while arranging to rename it or take apps out. **Done** finishes. Each player's arrangement is saved. `Config.Home` sets what players start with.
+
+## Calls nearby
+
+People within your talking distance hear your side of a phone call, not the other person's. Set `CallsHeardNearby = false` in `config.lua` to keep calls private.
+
+## Removing apps
+
+Set an app to `false` in `Config.Apps` to take it out, for example `calls = false, messages = false` if you use your own. It leaves the phone, stays silent and survives updates. With Messages off, `exports.viflare:SendMessage` returns false. Removing Settings also removes the update button; `viflare_update` in the console still works.
+
+## Camera and photos
+
+Players take photos in Camera, keep up to 20 in Photos and can share them to your Discord. Make a webhook for the channel and put it in `server.cfg`, never in `config.lua`:
+
+    set viflare_discord_webhook "https://discord.com/api/webhooks/..."
+
+Without it there is no Share button. To let players ping roles, list them in `config.lua`, for example `PhotoPings = { PD = '123456789012345678' }`, and make the role mentionable in Discord. Only the chosen role is pinged; `@everyone` and typed mentions never ping. Opening Camera moves the phone to the middle of the screen: what you see through it is the photo. It needs a VI:MP client that can take screenshots.
+
+## Updates
+
+Admins see **Check for updates** at the bottom of Settings. **Update** downloads the newest release from this repo, replaces ViFlare's files and restarts it. `config.lua`, your own themes and add-on apps are left alone; edits to files that ship with ViFlare are overwritten. Add to `server.cfg`, with your own license:
+
+```
+add_ace resource.viflare command.refresh allow
+add_ace resource.viflare command.restart allow
+add_ace group.admin viflare.update allow
+add_principal identifier.license:<your license> group.admin
+```
+
+To see your license, type `players` in the server console while you are in the game. `viflare_update` in the console does the same as the button. Without the first two lines the update still installs, and takes effect at the next server restart. `Config.Updates = false` turns it off.
 
 ## Install an add-on app
 

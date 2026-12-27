@@ -143,5 +143,7 @@ viflare.app('messages', async (root, phone) => {
     if (m.sender === openNumber) void conversation(openNumber);
     else if (!openNumber && !writing) void threads();
   });
-  await threads();
+  // Opened on a contact: straight into that conversation.
+  if (phone.data && await load()) await conversation(phone.data);
+  else await threads();
 });

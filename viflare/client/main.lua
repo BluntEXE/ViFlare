@@ -50,6 +50,7 @@ end
 
 local minimised = false
 local waiting -- a press that may yet turn out to be the first of two
+local pressedAt = -1000 -- when the game last heard the phone key
 
 -- mini: closing to the small lock screen, not away altogether.
 local function setOpen(value, mini)
@@ -57,6 +58,7 @@ local function setOpen(value, mini)
     open = value
     minimised = not value and mini == true
     waiting = nil
+    if not open then Camera.stop() end
     SetNuiFocus(open, open)
     SetNuiFocusKeepInput(open and Config.WalkWhileOpen)
     if open then refresh() else SendNUIMessage({ type = 'close', mini = mini == true }) end
@@ -65,6 +67,7 @@ end
 -- One press opens or minimises; two quick presses close completely. A closed phone opens at once.
 -- Otherwise wait a moment, so a double press does not flash the other view on its way out.
 RegisterCommand('viflare', function()
+    pressedAt = GetGameTimer()
     if not open and not minimised then return setOpen(true) end
     if waiting then return setOpen(false) end
     local mine = {}
@@ -77,10 +80,15 @@ RegisterCommand('viflare', function()
 end, false)
 RegisterKeyMapping('viflare', 'Open the phone', 'keyboard', Config.Key)
 
+-- FiveM takes a control's number; VI:MP ignores those and takes its name.
+local function disable(controls)
+    for _, control in ipairs(controls) do DisableControlAction(0, control, true) end
+end
+
 if Config.BlockGamePhone then
     CreateThread(function()
         while true do
-            DisableControlAction(0, 27, true) -- the game's phone button
+            disable({ 27, 'INPUT_PHONE' }) -- the game's phone button
             Wait(0)
         end
     end)
@@ -90,8 +98,8 @@ end
 CreateThread(function()
     while true do
         SendNUIMessage({ type = 'time', hours = GetClockHours(), minutes = GetClockMinutes(), day = GetClockDayOfWeek(), blocked = blocked(), corner = Config.Notifications,
-            -- Without walking, the open phone has the whole keyboard, so the page watches the key itself.
-            key = not Config.WalkWhileOpen and Config.Key or nil })
+            -- Some clients give the open phone the whole keyboard even while walking, so the page watches too.
+            key = Config.Key })
         if open and blocked() then setOpen(false) end
         Wait(500)
     end
@@ -109,11 +117,14 @@ RegisterNUICallback('typing', function(d, cb)
     cb({})
 end)
 
--- Walking with the phone open: no looking about, punching or aiming from the mouse.
+-- Walking with the phone open: no looking about, punching, aiming or weapon changes from the mouse.
+local MOUSE = { 1, 2, 14, 15, 16, 17, 24, 25, 'INPUT_LOOK_LR', 'INPUT_LOOK_UD', 'INPUT_ATTACK', 'INPUT_AIM',
+    'INPUT_MELEE_ATTACK_LIGHT', 'INPUT_SELECT_NEXT_WEAPON', 'INPUT_SELECT_PREV_WEAPON',
+    'INPUT_WEAPON_WHEEL_NEXT', 'INPUT_WEAPON_WHEEL_PREV' }
 CreateThread(function()
     while true do
         if open and Config.WalkWhileOpen then
-            for _, control in ipairs({ 1, 2, 24, 25 }) do DisableControlAction(0, control, true) end
+            disable(MOUSE)
             Wait(0)
         else
             Wait(250)
@@ -122,7 +133,8 @@ CreateThread(function()
 end)
 
 RegisterNUICallback('close', function(data, cb)
-    setOpen(false, data.mini)
+    -- The game heard the same press and is dealing with it: acting twice would open the phone again.
+    if not (data.key and GetGameTimer() - pressedAt < 600) then setOpen(false, data.mini) end
     cb({})
 end)
 
@@ -131,6 +143,7 @@ RegisterNUICallback('app', function(req, cb)
     if req.app == 'phone' and req.name == 'hello' then return request('phone', 'hello', {}, cb) end
     local resource = owners[req.app]
     if not resource then return cb({ error = 'unavailable' }) end
+    if req.app == 'camera' and resource == GetCurrentResourceName() then return Camera.request(req.name, req.data or {}, cb) end
     if resource == GetCurrentResourceName() then return request(req.app, req.name, req.data, cb) end
     local h = handlers[req.app]
     if not h or h.resource ~= resource then return cb({ error = 'no handler' }) end
@@ -142,6 +155,29 @@ end)
 RegisterNetEvent('viflare:notify', function(n)
     SendNUIMessage({ type = 'notify', app = n.app, title = n.title, text = n.text })
 end)
+
+local callState = 'idle'
+local function hangup() request('calls', 'hangup', {}, function() end) end
+-- Dead, or a script has switched the phone off: no call rings or carries on.
+local function cannotCall() return next(off) ~= nil or IsPlayerDead(PlayerId()) end
+
+RegisterNetEvent('viflare:call', function(call)
+    callState = call.state
+    Voice.set(call.other)
+    SendNUIMessage({ type = 'call', call = call })
+    if callState ~= 'idle' and cannotCall() then hangup() end
+end)
+
+CreateThread(function()
+    while true do
+        if callState ~= 'idle' and cannotCall() then hangup() end
+        Voice.update()
+        Wait(500)
+    end
+end)
+
+RegisterCommand('answer', function() request('calls', 'answer', {}, function() end) end, false)
+RegisterCommand('hangup', hangup, false)
 
 RegisterNetEvent('viflare:event', function(app, event, data)
     SendNUIMessage({ type = 'event', app = app, event = event, data = data })
@@ -162,7 +198,11 @@ exports('SendToApp', function(appId, event, data)
 end)
 
 AddEventHandler('onResourceStop', function(resource)
-    if resource == GetCurrentResourceName() then SetNuiFocus(false, false) end
+    if resource == GetCurrentResourceName() then
+        SetNuiFocus(false, false)
+        Camera.stop()
+        Voice.set(nil)
+    end
     for id, h in pairs(handlers) do
         if h.resource == resource then handlers[id] = nil end
     end

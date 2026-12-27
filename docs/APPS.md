@@ -223,3 +223,12 @@ For your own, put a square `icon.png` in `viflare/apps/<id>/` and set `icon = 'a
 - Your screen runs inside the phone's page and can do anything the player's phone can, including read their messages. Server owners should install only apps they trust.
 - A player can send your events with any values. Check everything again on your server: who they are, what they own, how often they ask.
 - Store your data in your own tables, named for your resource.
+
+## Keeping your app working through updates
+
+ViFlare updates replace only the files it ships. Your app's folder under `apps/`, your line in `Config.Apps` and your own themes stay.
+
+- Give your app an id of its own, such as `yourname-garage`. An update that would overwrite your folder is refused.
+- Put your styles under a class of your own (`.garage button`, not `button`), so they don't change the rest of the phone.
+- Use the `phone` object, the exports and events in this guide, and the classes `card`, `row`, `grow`, `soft`, `go`, `quiet`, `face`, `compose` and `badge`. These are added to, not removed, while `api = 1`. Anything else in the phone may change.
+- Don't edit ViFlare's own files: an update overwrites them.

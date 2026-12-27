@@ -1,3 +1,8 @@
+-- A config.lua from before calls has no line for them; updating never touches it.
+for _, id in ipairs({ 'calls', 'camera', 'photos' }) do
+    if Config.Apps[id] == nil then Config.Apps[id] = true end
+end
+
 local apps = Core.registry()
 local allow = Core.limiter(Config.Rate.count, Config.Rate.seconds)
 local ready = false
@@ -5,11 +10,15 @@ local choices = { themes = Config.Themes, wallpapers = Config.Wallpapers, icons 
     -- A config.lua from before sounds has no list.
     sounds = Config.Sounds or { { id = 'chime', name = 'Chime' }, { id = 'none', name = 'None' } },
     boot = Config.BootScreen ~= false,
+    home = Config.Home,
     version = GetResourceMetadata and GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or nil }
 local numbers = {} -- online player -> number, so exports never wait on the database
 local services = {} -- name players can write to -> the resource that answers it
 
 for _, a in ipairs({
+    { id = 'calls', name = 'Phone', icon = '📞' },
+    { id = 'camera', name = 'Camera', icon = '📷' },
+    { id = 'photos', name = 'Photos', icon = '🖼️' },
     { id = 'messages', name = 'Messages', icon = '💬' },
     { id = 'contacts', name = 'Contacts', icon = '👥' },
     { id = 'store', name = 'App Store', icon = '🛍️' },
@@ -44,14 +53,15 @@ local function playerWith(number)
 end
 
 local function notify(src, n)
-    if type(n) ~= 'table' then return end
+    -- Nothing about an app the owner has turned off.
+    if type(n) ~= 'table' or Config.Apps[n.app] == false then return end
     TriggerClientEvent('viflare:notify', src, { app = tostring(n.app or ''), title = tostring(n.title or ''), text = tostring(n.text or '') })
 end
 
 -- A text from a script. The database work runs on its own thread: a call between resources cannot wait.
 local function sendMessage(to, from, text)
     local body = Core.text(text, 500)
-    if not ready or not body or not Core.isService(from) then return false end
+    if not ready or not Config.Apps.messages or not body or not Core.isService(from) then return false end
     if services[from] and services[from] ~= (GetInvokingResource() or 'viflare') then return false end
     local number = type(to) == 'number' and numbers[to] or to
     if not Core.isNumber(number) then return false end
@@ -68,7 +78,82 @@ local function sendMessage(to, from, text)
     return true
 end
 
-local builtin = { contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true }
+local builtin = { camera = true, photos = true, calls = true, contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true }
+
+-- One call a player: { number, name, state, other, at }. No `other` on a ringing call means nobody's phone is
+-- ringing: the caller is blocked or the line is on do not disturb, and is not told which.
+local calls = {}
+local dials = Core.limiter(3, 30)
+
+local function nameFor(owner, number)
+    for _, c in ipairs(Storage.contacts(owner)) do
+        if c.number == number then return c.name end
+    end
+    return number
+end
+
+local function view(src, message)
+    local c = calls[src]
+    if not c then return { state = 'idle', message = message } end
+    return { state = c.state, number = c.number, name = c.name, other = c.state == 'active' and c.other or nil,
+             seconds = c.at and os.time() - c.at or nil }
+end
+
+local function push(src, message) TriggerClientEvent('viflare:call', src, view(src, message)) end
+
+local function missed(target, name) notify(target, { app = 'calls', title = 'Missed call', text = name }) end
+
+local function endCall(src, message)
+    local c = calls[src]
+    if not c then return end
+    calls[src] = nil
+    push(src, message)
+    local o = c.other and calls[c.other]
+    if not o or o.other ~= src then return end
+    calls[c.other] = nil
+    push(c.other, message)
+    if o.state == 'incoming' then missed(c.other, o.name) end
+end
+
+local function dial(p, number)
+    if calls[p.src] then return { error = 'busy' } end
+    if not Core.isNumber(number) or number == p.number or not Storage.identifierOf(number) then
+        return { error = 'no such number' }
+    end
+    if not dials(p.src, os.time()) then return { error = 'too fast' } end
+    local target = playerWith(number)
+    if not target then return { error = 'unavailable' } end
+    if calls[target] then return { error = 'busy' } end
+    local call = { number = number, name = nameFor(p.number, number), state = 'ringing' }
+    calls[p.src] = call
+    if not Storage.isBlocked(number, p.number) then
+        local caller = nameFor(number, p.number)
+        if Core.look(Storage.look(Storage.identifierOf(number)), choices).dnd then
+            missed(target, caller)
+        else
+            call.other = target
+            calls[target] = { number = p.number, name = caller, state = 'incoming', other = p.src }
+            push(target)
+            notify(target, { app = 'calls', title = 'Incoming call', text = caller })
+        end
+    end
+    push(p.src)
+    SetTimeout(30000, function()
+        if calls[p.src] == call and call.state == 'ringing' then endCall(p.src, 'No answer') end
+    end)
+    return {}
+end
+
+local function answer(src)
+    local c = calls[src]
+    local o = c and c.state == 'incoming' and calls[c.other]
+    if not o then return { error = 'no call' } end
+    c.state, o.state = 'active', 'active'
+    c.at, o.at = os.time(), os.time()
+    push(src)
+    push(c.other)
+    return {}
+end
 
 -- The apps this player may see, with what they have of them. Copies: the registry's stay as they are.
 local function appsFor(p)
@@ -84,6 +169,34 @@ local function appsFor(p)
     return out
 end
 
+local function mayUpdate(src) return Update.enabled() and IsPlayerAceAllowed(src, 'viflare.update') end
+local function tell(src, r) TriggerClientEvent('viflare:event', src, 'settings', 'update', r) end
+
+-- Admins hear about a new version once, when they join or within a few hours of it coming out.
+local told = {}
+local function announce(admins)
+    if not admins[1] then return end
+    Update.check(function(r)
+        if not r.newer then return end
+        for _, src in ipairs(admins) do
+            if told[src] ~= r.version then
+                told[src] = r.version
+                notify(src, { app = 'settings', title = 'Software Update', text = 'ViFlare ' .. r.version .. ' is available' })
+            end
+        end
+    end)
+end
+local function watch()
+    SetTimeout(6 * 60 * 60 * 1000, function()
+        local admins = {}
+        for src in pairs(numbers) do
+            if mayUpdate(src) then admins[#admins + 1] = src end
+        end
+        announce(admins)
+        watch()
+    end)
+end
+
 local handlers = {
     phone = {
         -- The server's own ping for the signal bars, so the phone agrees with the game's.
@@ -91,7 +204,8 @@ local handlers = {
         -- Once, as the player's game starts: what arrived while they were away.
         join = function(p)
             local look = Core.look(Storage.look(p.id), choices)
-            return { unread = Storage.unread(p.number), dnd = look.dnd, look = look, choices = choices }
+            if mayUpdate(p.src) then announce({ p.src }) end
+            return { unread = Config.Apps.messages and Storage.unread(p.number) or 0, dnd = look.dnd, look = look, choices = choices }
         end,
         apps = function(p)
             return { apps = appsFor(p), number = p.number, look = Core.look(Storage.look(p.id), choices), choices = choices }
@@ -110,6 +224,19 @@ local handlers = {
         remove = function(p, d)
             if type(d.app) ~= 'string' then return { error = 'invalid' } end
             Storage.uninstall(p.id, d.app)
+            return {}
+        end,
+    },
+    calls = {
+        state = function(p)
+            local s = view(p.src)
+            s.contacts, s.mine = Storage.contacts(p.number), p.number
+            return s
+        end,
+        dial = function(p, d) return dial(p, d.number) end,
+        answer = function(p) return answer(p.src) end,
+        hangup = function(p)
+            endCall(p.src, 'Call ended')
             return {}
         end,
     },
@@ -202,13 +329,57 @@ local handlers = {
         end,
     },
     settings = {
-        get = function(p) return { choices = choices, number = p.number } end,
+        get = function(p) return { choices = choices, number = p.number, admin = mayUpdate(p.src) } end,
+        -- Both answer later: the download takes a moment.
+        update_check = function(p)
+            if not mayUpdate(p.src) then return { error = 'unavailable' } end
+            Update.check(function(r) tell(p.src, r) end)
+            return {}
+        end,
+        update_install = function(p)
+            if not mayUpdate(p.src) then return { error = 'unavailable' } end
+            Update.install(function(r) tell(p.src, r) end)
+            return {}
+        end,
         save = function(p, d)
             Storage.saveLook(p.id, Core.look(d, choices))
             return {}
         end,
     },
 }
+handlers.photos = {
+    list = function(p)
+        local out = {}
+        for _, r in ipairs(Storage.photos(p.number)) do
+            out[#out + 1] = { id = r.id, at = r.taken_at }
+            -- Pictures travel slowly in pieces, so they do not hold up the game's own traffic.
+            TriggerLatentClientEvent('viflare:event', p.src, 500000, 'photos', 'thumb', { id = r.id, data = r.thumb })
+        end
+        return { photos = out, pings = Photos.pings(), share = Photos.webhook() ~= nil }
+    end,
+    get = function(p, d)
+        local data = math.type(d.id) == 'integer' and Storage.photo(p.number, d.id)
+        if not data then return { error = 'no photo' } end
+        TriggerLatentClientEvent('viflare:event', p.src, 500000, 'photos', 'photo', { id = d.id, data = data })
+        return {}
+    end,
+    delete = function(p, d)
+        if math.type(d.id) ~= 'integer' then return { error = 'invalid' } end
+        Storage.deletePhoto(p.number, d.id)
+        return {}
+    end,
+    share = function(p, d)
+        Photos.share(p.number, GetPlayerName(p.src), d, os.time(), function(r)
+            TriggerClientEvent('viflare:event', p.src, 'photos', 'shared', r)
+        end)
+        return {}
+    end,
+}
+-- A contact is rung from Contacts itself.
+handlers.contacts.call = function(p, d)
+    if not Config.Apps.calls then return { error = 'unavailable' } end
+    return dial(p, d.number)
+end
 -- A conversation can save its number without leaving Messages.
 handlers.messages.save = handlers.contacts.save
 
@@ -228,7 +399,22 @@ RegisterNetEvent('viflare:req', function(reqId, app, name, data)
     reply(ok and result or { error = 'failed' })
 end)
 
-AddEventHandler('playerDropped', function() numbers[source] = nil end)
+local snaps = Core.limiter(3, 10)
+RegisterNetEvent('viflare:photoSave', function(data, thumb)
+    local src = source
+    if not ready or not Config.Apps.camera or not snaps(src, os.time()) then return end
+    local number = numberFor(src)
+    if not number then return end
+    local ok, id, err = pcall(Photos.save, number, data, thumb, os.time())
+    if not ok then print('viflare: photo not saved: ' .. tostring(id)) end
+    TriggerClientEvent('viflare:event', src, 'camera', 'saved', ok and { id = id, error = err } or { error = 'failed' })
+end)
+
+AddEventHandler('playerDropped', function()
+    endCall(source, 'Call ended')
+    told[source] = nil
+    numbers[source] = nil
+end)
 
 exports('RegisterApp', function(def)
     local ok, err = apps.register(def, GetInvokingResource() or GetCurrentResourceName())
@@ -262,5 +448,6 @@ end)
 MySQL.ready(function()
     Storage.init()
     ready = true
+    watch()
     TriggerEvent('viflare:ready')
 end)

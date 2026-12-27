@@ -3,7 +3,7 @@ game 'gta5'
 lua54 'yes'
 name 'viflare'
 description 'ViFlare: a base phone for FiveM-style servers'
-version '0.2.0'
+version '0.4.0'
 
 dependency 'oxmysql'
 
@@ -13,9 +13,10 @@ server_scripts {
     'server/core.lua',
     'server/storage/sql.lua',
     'server/storage/storage.lua',
+    'server/update.lua', 'server/photos.lua',
     'server/main.lua',
 }
-client_script 'client/main.lua'
+client_scripts { 'client/camera.lua', 'client/voice.lua', 'client/main.lua' }
 
 ui_page 'html/index.html'
 files {

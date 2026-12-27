@@ -21,7 +21,26 @@ viflare.app('contacts', async (root, phone) => {
         if (s.error) phone.notice("Couldn't delete"); else await show();
       });
       remove.setAttribute('aria-label', `Delete ${c.name}`);
-      row.append(face, who, remove);
+      row.append(face, who);
+      if (phone.apps().some((a) => a.id === 'messages')) {
+        const write = el('button', undefined, () => phone.open('messages', c.number));
+        write.className = 'write';
+        write.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>';
+        write.setAttribute('aria-label', `Message ${c.name}`);
+        row.append(write);
+      }
+      // Only with our Phone app: an owner who turned it off has their own.
+      if (phone.apps().some((a) => a.id === 'calls')) {
+        const ring = el('button', undefined, async () => {
+          const s = await phone.call('call', { number: c.number });
+          if (s.error) phone.notice(s.error === 'busy' ? 'Line busy' : s.error === 'unavailable' ? 'Unavailable' : "Couldn't call");
+        });
+        ring.className = 'ring';
+        ring.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4c0 1-1 2-2 2C11 21 3 13 3 5c0-1 1-2 3-2z"/></svg>';
+        ring.setAttribute('aria-label', `Call ${c.name}`);
+        row.append(ring);
+      }
+      row.append(remove);
       list.append(row);
     }
     const mine = el('p', `Your number is ${r.number}`); mine.className = 'soft';

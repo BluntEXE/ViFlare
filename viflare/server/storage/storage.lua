@@ -5,12 +5,13 @@ local one = function(name, ...) return MySQL.scalar.await(SQL[name], { ... }) en
 Storage = {}
 
 -- Messages are numbered here: not every platform's database keeps numbering them by itself.
-local last, lastNote = 0, 0
+local last, lastNote, lastPhoto = 0, 0, 0
 
 function Storage.init()
     for _, s in ipairs(SQL_SCHEMA) do MySQL.query.await(s) end
     last = one('lastMessage') or 0
     lastNote = one('lastNote') or 0
+    lastPhoto = one('lastPhoto') or 0
 end
 
 function Storage.numberOf(identifier) return one('numberOf', identifier) end
@@ -50,9 +51,25 @@ function Storage.look(identifier)
         look = look or {}
         look.sound, look.corner, look.volume, look.swap = prefs.sound, prefs.corner, prefs.volume, prefs.swap
     end
+    local home = one('home', identifier)
+    if home then
+        look = look or {}
+        look.home = home
+    end
     return look
 end
 function Storage.saveLook(identifier, l)
     q('saveLook', identifier, l.mode, l.theme, l.wallpaper, l.icons, l.carrier, l.frost and 1 or 0, l.dnd and 1 or 0, l.layout)
+    q('saveHome', identifier, l.home or '')
     q('savePrefs', identifier, l.sound, l.corner, l.volume, l.swap and 1 or 0)
 end
+
+function Storage.photos(owner) return q('photos', owner) end
+function Storage.photo(owner, id) return one('photo', owner, id) end
+function Storage.addPhoto(owner, data, thumb, at)
+    lastPhoto = lastPhoto + 1
+    local id = lastPhoto
+    q('addPhoto', id, owner, at, data, thumb)
+    return id
+end
+function Storage.deletePhoto(owner, id) q('deletePhoto', owner, id) end
