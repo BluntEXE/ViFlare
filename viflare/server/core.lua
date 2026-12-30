@@ -98,6 +98,54 @@ function Core.threads(rows, me)
     end
     return out
 end
+-- Mistakes in the owner's config.lua, in words. `exists` tells whether a file is in the resource.
+function Core.checkConfig(c, exists)
+    local out = {}
+    local function say(...) out[#out + 1] = string.format(...) end
+    local files = {
+        Themes = function(e) return e.id ~= 'default' and 'themes/' .. e.id .. '.css' end,
+        Cases = function(e) return e.id ~= 'none' and 'themes/case-' .. e.id .. '.css' end,
+        Wallpapers = function(e)
+            if not e.file then say('Wallpapers: "%s" has no file', e.id) end
+            return e.file and 'wallpapers/' .. e.file
+        end,
+        Sounds = function(e) return e.file and 'sounds/' .. e.file end,
+    }
+    for _, name in ipairs({ 'Themes', 'Wallpapers', 'Cases', 'Sounds', 'Carriers', 'IconPacks' }) do
+        local list, seen = c[name], {}
+        if list and #list == 0 then say('%s is empty: give it at least one entry', name) end
+        for i, e in ipairs(list or {}) do
+            if type(e.id) ~= 'string' then say('%s: entry %d has no id', name, i)
+            elseif seen[e.id] then say('%s: "%s" is listed twice', name, e.id)
+            else
+                seen[e.id] = true
+                local file = files[name] and files[name](e)
+                if file and not exists(file) then say('%s: %s is missing', name, file) end
+            end
+        end
+    end
+    if c.NumberPrefix and not tostring(c.NumberPrefix):match('^%d%d%d$') then say('NumberPrefix must be three digits') end
+    for name, id in pairs(c.PhotoPings or {}) do
+        if type(id) ~= 'string' or not id:match('^%d+$') then say('PhotoPings: "%s" needs a Discord role id, digits in quotes', name) end
+    end
+    for id, on in pairs(c.Preinstalled or {}) do
+        if type(id) == 'number' then say('Preinstalled: write %s = true, a bare name does nothing', tostring(on))
+        elseif on and not (c.Apps or {})[id] then say('Preinstalled: "%s" is not true in Apps, so nobody gets it', id) end
+    end
+    local corners = { ['top-left'] = true, top = true, ['top-right'] = true, ['bottom-left'] = true, ['bottom-right'] = true }
+    if c.Notifications and not corners[c.Notifications] then say('Notifications: "%s" is not one of the five places', c.Notifications) end
+    return out
+end
+-- What one player may pick: a case with a permission needs it. The rest is for everyone.
+function Core.offered(choices, allowed)
+    local out, cases = {}, {}
+    for k, v in pairs(choices) do out[k] = v end
+    for _, c in ipairs(choices.cases) do
+        if not c.permission or allowed(c.permission) then cases[#cases + 1] = c end
+    end
+    out.cases = #cases > 0 and cases or { { id = 'none', name = 'None' } }
+    return out
+end
 -- A player's saved or requested look, held to what the owner offers.
 function Core.look(wanted, choices)
     wanted = wanted or {}
@@ -107,13 +155,23 @@ function Core.look(wanted, choices)
         end
         return list[1].id
     end
+    -- The player's own photo. Whose it is gets checked when the page asks for the picture.
+    local paper = wanted.wallpaper
+    local own = type(paper) == 'string' and #paper <= 16 and paper:match('^photo:%d+$')
+    -- Empty: calls ring with the pop-up sound.
+    local ringtone = ''
+    for _, c in ipairs(choices.sounds) do
+        if c.id == wanted.ringtone then ringtone = c.id end
+    end
     return {
+        ringtone = ringtone,
         mode = wanted.mode == 'light' and 'light' or 'dark',
         theme = pick(choices.themes, wanted.theme),
-        wallpaper = pick(choices.wallpapers, wanted.wallpaper),
+        wallpaper = own or pick(choices.wallpapers, wanted.wallpaper),
         icons = pick(choices.icons, wanted.icons),
         carrier = pick(choices.carriers, wanted.carrier),
         sound = pick(choices.sounds, wanted.sound),
+        case = pick(choices.cases or { { id = 'none' } }, wanted.case),
         -- Where this player's pop-ups appear. Empty: where the owner's config.lua puts them.
         corner = ({ ['top-left'] = true, top = true, ['top-right'] = true, ['bottom-left'] = true, ['bottom-right'] = true })[wanted.corner]
             and wanted.corner or '',

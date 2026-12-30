@@ -81,3 +81,23 @@ function move(home: Home, from: string | number, drop: Drop): Home {
   }
   return { dock, grid: tidy };
 }
+
+// An add-on icon drawn like the kit's (a background <rect>, then white-lined <path>s) can wear the built-in packs'
+// looks. null: not that shape, or not a pack we know, so the icon stays as its author drew it.
+function restyleIcon(svg: string, pack: string): string | null {
+  const styles: Record<string, { back: string; line?: string; width?: number; halo?: number }> = {
+    mono: { back: '#f4f3fb', line: '#14162e' },
+    outline: { back: '#0d0f20', line: '#f4f3fb', width: 1.6 },
+    glow: { back: '#10122a', width: 1.8, halo: 4.5 }, // no line: the icon's own colour
+  };
+  const style = styles[pack];
+  const backing = /(<rect\b[^>]*?\bfill=")[^"]*(")/;
+  const white = /\bstroke="(?:#fff|#ffffff|white)"/gi;
+  if (!style || !backing.test(svg) || !white.test(svg)) return null;
+  const line = style.line ?? /stop-color="(#[0-9a-f]{3,8})"/i.exec(svg)?.[1] ?? '#f4f3fb';
+  return svg.replace(backing, `$1${style.back}$2`).replace(/<path\b[^>]*>/g, (path) => {
+    let drawn = path.replace(white, `stroke="${line}"`);
+    if (style.width) drawn = drawn.replace(/stroke-width="[^"]*"/, `stroke-width="${style.width}"`);
+    return style.halo ? drawn.replace(/stroke-width="[^"]*"/, `stroke-width="${style.halo}" opacity=".25"`) + drawn : drawn;
+  });
+}

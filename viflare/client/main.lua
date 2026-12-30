@@ -153,7 +153,7 @@ RegisterNUICallback('app', function(req, cb)
 end)
 
 RegisterNetEvent('viflare:notify', function(n)
-    SendNUIMessage({ type = 'notify', app = n.app, title = n.title, text = n.text })
+    SendNUIMessage({ type = 'notify', app = n.app, title = n.title, text = n.text, data = n.data })
 end)
 
 local callState = 'idle'

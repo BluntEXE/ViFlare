@@ -5,13 +5,17 @@ local one = function(name, ...) return MySQL.scalar.await(SQL[name], { ... }) en
 Storage = {}
 
 -- Messages are numbered here: not every platform's database keeps numbering them by itself.
-local last, lastNote, lastPhoto = 0, 0, 0
+local last, lastNote, lastPhoto, lastCall = 0, 0, 0, 0
+local lastGroup, lastGroupMessage = 0, 0
 
 function Storage.init()
     for _, s in ipairs(SQL_SCHEMA) do MySQL.query.await(s) end
     last = one('lastMessage') or 0
     lastNote = one('lastNote') or 0
     lastPhoto = one('lastPhoto') or 0
+    lastCall = one('lastCall') or 0
+    lastGroup = one('lastGroup') or 0
+    lastGroupMessage = one('lastGroupMessage') or 0
 end
 
 function Storage.numberOf(identifier) return one('numberOf', identifier) end
@@ -19,7 +23,12 @@ function Storage.identifierOf(number) return one('identifierOf', number) end
 function Storage.createAccount(identifier, number) q('createAccount', identifier, number) end
 function Storage.contacts(owner) return q('contacts', owner) end
 function Storage.saveContact(owner, number, name) q('saveContact', owner, number, name) end
-function Storage.deleteContact(owner, number) q('deleteContact', owner, number) end
+function Storage.deleteContact(owner, number) q('deleteContact', owner, number) q('unfavourite', owner, number) q('deleteFace', owner, number) end
+function Storage.faces(owner) return q('faces', owner) end
+function Storage.setFace(owner, number, photo)
+    if photo then q('saveFace', owner, number, photo) else q('deleteFace', owner, number) end
+end
+function Storage.setFavourite(owner, number, on) q(on and 'favourite' or 'unfavourite', owner, number) end
 function Storage.saveMessage(sender, recipient, body, at)
     last = last + 1
     local id = last -- taken before the database call, so two sends cannot share a number
@@ -51,6 +60,16 @@ function Storage.look(identifier)
         look = look or {}
         look.sound, look.corner, look.volume, look.swap = prefs.sound, prefs.corner, prefs.volume, prefs.swap
     end
+    local ringtone = one('ringtone', identifier)
+    if ringtone then
+        look = look or {}
+        look.ringtone = ringtone
+    end
+    local case = one('case', identifier)
+    if case then
+        look = look or {}
+        look.case = case
+    end
     local home = one('home', identifier)
     if home then
         look = look or {}
@@ -61,8 +80,11 @@ end
 function Storage.saveLook(identifier, l)
     q('saveLook', identifier, l.mode, l.theme, l.wallpaper, l.icons, l.carrier, l.frost and 1 or 0, l.dnd and 1 or 0, l.layout)
     q('saveHome', identifier, l.home or '')
+    q('saveCase', identifier, l.case or 'none')
+    q('saveRingtone', identifier, l.ringtone or '')
     q('savePrefs', identifier, l.sound, l.corner, l.volume, l.swap and 1 or 0)
 end
+
 
 function Storage.photos(owner) return q('photos', owner) end
 function Storage.photo(owner, id) return one('photo', owner, id) end
@@ -72,4 +94,42 @@ function Storage.addPhoto(owner, data, thumb, at)
     q('addPhoto', id, owner, at, data, thumb)
     return id
 end
-function Storage.deletePhoto(owner, id) q('deletePhoto', owner, id) end
+-- A later photo can be given this one's number, so faces wearing it are taken off too.
+function Storage.deletePhoto(owner, id) q('deletePhoto', owner, id) q('dropFaces', owner, id) end
+
+function Storage.callLog(owner) return q('callLog', owner) end
+function Storage.logCall(owner, number, incoming, answered, at)
+    lastCall = lastCall + 1
+    q('addCall', lastCall, owner, number, incoming and 1 or 0, answered and 1 or 0, at)
+end
+function Storage.clearCalls(owner) q('clearCalls', owner) end
+
+function Storage.extras() return q('extras') end
+function Storage.saveExtra(name, answer, price) q('saveExtra', name, answer, price) end
+function Storage.news(identifier, version) return one('news', identifier, version) end
+function Storage.saveNews(identifier, version, looked) q('saveNews', identifier, version, looked) end
+function Storage.owned(number) return q('owned', number) end
+function Storage.own(number, kind, item) q('own', number, kind, item) end
+
+function Storage.addGroup(name, at)
+    lastGroup = lastGroup + 1
+    local id = lastGroup
+    q('addGroup', id, name, at)
+    return id
+end
+function Storage.deleteGroup(id) q('deleteGroupMessages', id) q('deleteGroup', id) end
+function Storage.addMember(id, number) q('addMember', id, number, lastGroupMessage, lastGroupMessage) end
+function Storage.removeMember(id, number) q('removeMember', id, number) end
+function Storage.members(id)
+    local out = {}
+    for _, r in ipairs(q('members', id)) do out[#out + 1] = r.number end
+    return out
+end
+function Storage.myGroups(number) return q('myGroups', number) end
+function Storage.saveGroupMessage(id, sender, body, at)
+    lastGroupMessage = lastGroupMessage + 1
+    q('saveGroupMessage', lastGroupMessage, id, sender, body, at)
+end
+function Storage.groupMessages(id, since, reader) return q('groupMessages', id, since, reader) end
+function Storage.groupUnread(id, seen, reader) return one('groupUnread', id, seen, reader, reader) end
+function Storage.groupSeen(id, number) q('groupSeen', lastGroupMessage, id, number) end

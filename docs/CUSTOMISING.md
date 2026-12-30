@@ -4,6 +4,8 @@ Carriers, themes, wallpapers, icon packs and sounds need no code changes: add a 
 
 To add apps, see [APPS.md](APPS.md).
 
+A typo here does not stop the phone. When `viflare` starts, the server console names what is wrong, such as `config.lua: Wallpapers: wallpapers/gird.svg is missing`.
+
 ## Carriers
 
 The network name at the top of the screen. Add a line, with no files:
@@ -49,6 +51,19 @@ A theme can restyle anything else, such as `#dock`, `#clock` or `.icon.messages`
 
 Settings shows it as a thumbnail. The same picture is used on the small lock screen. Keep the top third calm so the clock can be read.
 
+## Phone cases
+
+1. Create `viflare/themes/case-<id>.css` with one line, `:root { --case: <any CSS background>; }`.
+2. Add `{ id = '<id>', name = 'Shown name' }` to `Cases`.
+
+Cases are free for everyone. To keep one for a job or rank, add `permission = 'viflare.case.gold'` to its line and grant it in `server.cfg`:
+
+```
+add_ace group.vip viflare.case.gold allow
+```
+
+A player who loses the permission goes back to no case.
+
 ## Sounds
 
 The pop-up sound.
@@ -86,7 +101,7 @@ A pack does not need every app. A missing picture falls back to the usual icon.
 | `ShowDelay` | Seconds the phone waits after the player is in the world | `5` |
 | `NumberPrefix` | Start of new phone numbers. Existing numbers do not change | `'555'` |
 | `Apps` | Only apps set `true` here are shown | built-ins and `taxi` |
-| `Preinstalled` | Add-on apps everyone has; the rest come from the App Store | none |
+| `Preinstalled` | Add-on apps everyone has, written `{ taxi = true }`; the rest come from the App Store | none |
 | `Rate` | Requests each player may make: `count` in `seconds` | 20 in 5 |
 | `WalkWhileOpen` | Walk with the phone open | `true` |
 

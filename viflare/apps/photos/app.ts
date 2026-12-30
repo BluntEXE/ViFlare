@@ -17,6 +17,7 @@ viflare.app('photos', async (root, phone) => {
   const paths = {
     back: 'M15 4l-8 8 8 8',
     share: 'M12 15V4M8 8l4-4 4 4M7 11H5v9h14v-9h-2',
+    wallpaper: 'M7 3h10v18H7zM7 16l3-3 3 3 2-2 2 2M11 18h2',
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   };
   const button = (name: string, label: string, onclick: () => void) => {
@@ -70,7 +71,14 @@ viflare.app('photos', async (root, phone) => {
     return box('viewer',
       box('top', symbol('back', 'Back', () => void grid()), title, el('span')),
       box('stage', img),
-      box('tools', share, symbol('trash', 'Delete', () => confirmDelete(id))));
+      box('tools', share, symbol('wallpaper', 'Use as wallpaper', () => wear(`photo:${id}`, 'Wallpaper set')),
+        symbol('trash', 'Delete', () => confirmDelete(id))));
+  }
+
+  function wear(wallpaper: string, said?: string) {
+    phone.setLook({ wallpaper });
+    phone.keepLook();
+    if (said) phone.notice(said);
   }
 
   function show(id: number) { root.replaceChildren(viewer(id)); }
@@ -81,6 +89,8 @@ viflare.app('photos', async (root, phone) => {
         const r = await phone.call('delete', { id });
         if (r.error) { veil.remove(); return phone.notice("Couldn't delete it"); }
         thumbs.delete(id);
+        // A later photo can be given this one's number.
+        if (phone.look().wallpaper === `photo:${id}`) wear('sunset');
         void grid();
       }),
       button('row cancel', 'Cancel', () => veil.remove()))));

@@ -1,13 +1,17 @@
 (() => {
   type App = PhoneApp;
-  interface Note { app: string; title: string; text: string; time: string }
+  interface Note { app: string; title: string; text: string; data?: string; time: string }
   const inGame = typeof GetParentResourceName === 'function';
+  // A release puts its version on this script's address. Files loaded from here carry it too, so a
+  // page that keeps what it has seen still reads the new ones after an update.
+  const stamp = (document.currentScript as HTMLScriptElement | null)?.src.match(/\?.*$/)?.[0] ?? '';
   const $ = (id: string) => document.getElementById(id)!;
   const mounts = new Map<string, Mount>();
   const listeners = new Map<string, (data: any) => void>();
   const drawn: Record<string, string> = {
     camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 16a3 3 0 100-6 3 3 0 000 6z',
     photos: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+    shop: 'M4 12V4h8l8 8-8 8zM8.5 8.5h.01',
     calls: 'M6 3h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4c0 1-1 2-2 2C11 21 3 13 3 5c0-1 1-2 3-2z',
     contacts: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
     messages: 'M4 5h16v11H10l-5 4v-4H4z',
@@ -15,14 +19,15 @@
     settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4',
     notes: 'M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4',
     calculator: 'M6 3h12v18H6zM9 7h6M9 12h0M12 12h0M15 12h0M9 16h0M12 16h0M15 16h0',
+    clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
   };
   let apps: App[] = [];
   let notes: Note[] = [];
   let current: App | null = null;
-  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '', sound: 'chime', corner: '', volume: 100, swap: false, home: '' };
+  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '', sound: 'chime', ringtone: '', case: 'none', corner: '', volume: 100, swap: false, home: '' };
   let serverCorner = 'top-right';
   const placeToasts = () => { $('toasts').dataset.corner = look.corner || serverCorner; };
-  let choices: { home?: { dock?: unknown; grid?: unknown }; wallpapers: Choice[]; icons: Choice[]; carriers: Choice[]; sounds: Choice[] } = { wallpapers: [], icons: [], carriers: [], sounds: [] };
+  let choices: { home?: { dock?: unknown; grid?: unknown }; wallpapers: Choice[]; icons: Choice[]; carriers: Choice[]; sounds: Choice[]; cases?: Choice[] } = { wallpapers: [], icons: [], carriers: [], sounds: [] };
   let quiet = false;
 
   window.viflare = { app: (id, mount) => { mounts.set(id, mount); } };
@@ -45,6 +50,25 @@
     setTimeout(() => node.remove(), ms);
   }
 
+  // The player's own photo as wallpaper: fetched once, then kept while the page lives.
+  let own = { id: 0, data: '' };
+
+  function paper() {
+    const id = Number(/^photo:(\d+)$/.exec(look.wallpaper)?.[1] ?? 0);
+    if (id && own.id !== id) {
+      own = { id, data: '' };
+      // The picture itself arrives as an event. A refusal is asked again the next time the look is set.
+      void native('app', { app: 'photos', name: 'get', data: { id } })
+        .then((r) => { if (r.error && own.id === id) own.id = 0; })
+        .catch(() => { own.id = 0; });
+    }
+    const file = choices.wallpapers.find((w) => w.id === look.wallpaper)?.file ?? 'sunset.svg';
+    // Darkened a little, so the names under the icons stay readable on a bright photo.
+    const picture = id && own.data ? `linear-gradient(#0002, #0006), url("${own.data}")` : `url("../wallpapers/${encodeURIComponent(file)}")`;
+    $('wallpaper').style.backgroundImage = picture;
+    $('miniWallpaper').style.backgroundImage = picture;
+  }
+
   // Themes, wallpapers and icon packs are files in this resource; the owner lists them in config.lua.
   function setLook(change: Partial<Look>) {
     look = { ...look, ...change };
@@ -57,13 +81,56 @@
     $('mini').classList.toggle('swap', !!look.swap);
     const css = $('theme') as HTMLLinkElement;
     if (look.theme === 'default') css.removeAttribute('href');
-    else css.href = `../themes/${encodeURIComponent(look.theme)}.css`;
-    const file = choices.wallpapers.find((w) => w.id === look.wallpaper)?.file ?? 'sunset.svg';
-    $('wallpaper').style.backgroundImage = `url("../wallpapers/${encodeURIComponent(file)}")`;
-    $('miniWallpaper').style.backgroundImage = `url("../wallpapers/${encodeURIComponent(file)}")`;
+    else css.href = `../themes/${encodeURIComponent(look.theme)}.css${stamp}`;
+    const skin = $('case') as HTMLLinkElement;
+    const cased = !!look.case && look.case !== 'none';
+    if (cased) skin.href = `../themes/case-${encodeURIComponent(look.case)}.css${stamp}`;
+    else skin.removeAttribute('href');
+    $('phone').classList.toggle('cased', cased);
+    $('mini').classList.toggle('cased', cased);
+    paper();
     $('carrier').textContent = choices.carriers.find((c) => c.id === look.carrier)?.name ?? '';
     render();
   }
+
+  // A small phone wearing one thing from the lists, drawn from the same files the real phone uses.
+  function preview(kind: string, item: { id: string; file?: string; ext?: string }) {
+    const screen = el('div'); screen.className = 'pv-screen';
+    const shell = el('div'); shell.className = 'pv'; shell.append(screen);
+    const css = async (path: string) => (await fetch(path)).text();
+    const value = (sheet: string, name: string) => sheet.match(new RegExp(`--${name}:\\s*([^;}]+)`))?.[1].trim();
+    const id = encodeURIComponent(item.id);
+    if (kind === 'case') screen.classList.add('pv-lit');
+    if (kind === 'case' && item.id !== 'none') void css(`../themes/case-${id}.css${stamp}`).then((sheet) => {
+      shell.style.setProperty('--case', value(sheet, 'case') ?? '#050506');
+      shell.style.boxShadow = value(sheet, 'case-mini-shadow') ?? '';
+      if (parseInt(value(sheet, 'case-edge') ?? '') > 10) shell.classList.add('bumper');
+    });
+    if (kind === 'theme') {
+      screen.append(el('i'), el('i'), el('i'));
+      void css((item.id === 'default' ? '../html/phone.css' : `../themes/${id}.css`) + stamp).then((sheet) => {
+        screen.style.setProperty('--mini-ground', value(sheet, 'ground') ?? '');
+        screen.style.setProperty('--mini-hot', value(sheet, 'hot') ?? '');
+      });
+    }
+    if (kind === 'wallpaper' && item.file) screen.style.backgroundImage = `url("../wallpapers/${encodeURIComponent(item.file)}")`;
+    if (kind === 'icons') for (const app of ['calls', 'messages', 'camera', 'settings']) {
+      const img = el('img'); img.src = `../icons/${id}/${app}.${item.ext ?? 'png'}`; img.alt = '';
+      screen.append(img);
+    }
+    if (kind === 'sound') screen.append(el('b', '\u266a'));
+    return shell;
+  }
+
+  // The Shop's fitting room: a theme or case on the phone for a moment, never saved.
+  let trying = false;
+  function tryOn(kind: string, id: string) {
+    if (kind !== 'theme' && kind !== 'case') return;
+    trying = true;
+    ($(kind) as HTMLLinkElement).href = `../themes/${kind === 'case' ? 'case-' : ''}${encodeURIComponent(id)}.css${stamp}`;
+    if (kind === 'case') { $('phone').classList.add('cased'); $('mini').classList.add('cased'); }
+  }
+  const takeOff = () => { if (trying) { trying = false; setLook({}); } };
 
   // One audio player for the life of the page. The browser may hold it "suspended" until the player has
   // clicked in the phone; a chime that cannot play then is skipped, not saved up.
@@ -115,7 +182,13 @@
   document.addEventListener('focusin', (e) => { if (box(e.target)) typing(true); });
   document.addEventListener('focusout', (e) => { if (box(e.target)) typing(false); });
 
+  let picker: { thumbs: Map<number, string>; close: (id: number | null) => void } | null = null;
+
   function home() {
+    takeOff();
+    picker?.close(null);
+    // The home screen shows the newest itself.
+    $('glass').querySelector('.banner')?.remove();
     thumb.className = '';
     typing(false);
     current = null;
@@ -128,11 +201,74 @@
 
   const load = (id: string) => new Promise<void>((done, fail) => {
     const s = el('script');
-    s.src = `../apps/${id}/app.js`;
+    s.src = `../apps/${id}/app.js${stamp}`;
     s.onload = () => done();
     s.onerror = () => { s.remove(); fail(new Error('not found')); };
     document.head.append(s);
   });
+
+  // The player picks one of their photos for an app. The app gets that one, nothing else.
+  async function pickPhoto(): Promise<{ id: number; thumb: string } | null> {
+    picker?.close(null);
+    const thumbs = new Map<number, string>();
+    const roll = el('div');
+    roll.className = 'roll';
+    const note = el('p', 'Loading');
+    const sheet = el('div');
+    sheet.className = 'menu picker';
+    const veil = el('div');
+    veil.className = 'veil';
+    veil.append(sheet);
+    const chosen = new Promise<number | null>((done) => {
+      picker = { thumbs, close: (id) => { picker = null; veil.remove(); done(id); } };
+    });
+    const mine = picker!;
+    const cancel = el('button', 'Cancel', () => mine.close(null));
+    cancel.className = 'row cancel';
+    sheet.append(note, roll, cancel);
+    $('glass').append(veil);
+    const r = await native('app', { app: 'photos', name: 'list', data: {} }).catch(() => ({ error: 'failed' }));
+    const photos: { id: number }[] = Array.isArray(r.photos) ? r.photos : [];
+    note.textContent = r.error ? "Photos isn't available" : photos.length ? 'Choose a photo' : 'No photos yet. Take one with Camera.';
+    for (const p of photos) {
+      const b = el('button', undefined, () => mine.close(p.id));
+      const img = el('img');
+      img.alt = 'Photo';
+      img.dataset.id = String(p.id);
+      const small = thumbs.get(p.id);
+      if (small) img.src = small;
+      b.append(img);
+      roll.append(b);
+    }
+    const id = await chosen;
+    return id === null ? null : { id, thumb: thumbs.get(id) ?? '' };
+  }
+
+  // A time of day, tapped in, with no pop-up for the game's browser to get wrong.
+  function timePicker(label: string, value: number | null, pick: (minutes: number) => void) {
+    const two = (n: number) => String(n).padStart(2, '0');
+    const box = el('div'), grid = el('div'), hours = el('div'), mins = el('div'), shown = el('b');
+    const head = el('button', undefined, () => { grid.hidden = !grid.hidden; });
+    box.className = 'time';
+    head.className = 'time-head';
+    head.append(el('span', label), shown);
+    hours.className = 'choices time-hours';
+    mins.className = 'choices time-mins';
+    grid.hidden = true;
+    let at = value;
+    const mark = () => {
+      shown.textContent = at === null ? '--:--' : `${two(Math.floor(at / 60))}:${two(at % 60)}`;
+      [...hours.children].forEach((b, h) => b.setAttribute('aria-pressed', String(at !== null && Math.floor(at / 60) === h)));
+      [...mins.children].forEach((b, m) => b.setAttribute('aria-pressed', String(at !== null && at % 60 === m * 15)));
+    };
+    const set = (minutes: number) => { at = minutes; mark(); pick(minutes); };
+    for (let h = 0; h < 24; h++) hours.append(el('button', two(h), () => set(h * 60 + (at ?? 0) % 60)));
+    for (const m of [0, 15, 30, 45]) mins.append(el('button', `:${two(m)}`, () => { set(Math.floor((at ?? 0) / 60) * 60 + m); grid.hidden = true; }));
+    grid.append(hours, mins);
+    box.append(head, grid);
+    mark();
+    return box;
+  }
 
   const phoneFor = (app: App, data?: string): Phone => ({
     data,
@@ -148,7 +284,12 @@
     },
     look: () => look,
     setLook,
+    keepLook: () => saveLook(),
+    tryOn,
+    preview,
     ring,
+    pickPhoto,
+    timePicker,
     el,
     notice: (text) => {
       const node = el('div', text);
@@ -164,6 +305,8 @@
     opened = -1;
     showFolder(); // it covers the whole screen, so it must not stay over an app
     current = app;
+    takeOff();
+    picker?.close(null);
     // Opening Messages clears its notifications; its own list still marks what is unread.
     if (id === 'messages') { notes = notes.filter((n) => n.app !== 'messages'); showNotes(); }
     listeners.clear();
@@ -187,7 +330,11 @@
     const usual = () => {
       if (drawn[app.id]) {
         box.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${drawn[app.id]}"/></svg>`;
-      } else if (app.icon.includes('.')) box.replaceChildren(picture(`../${app.icon}`));
+      } else if (app.icon.includes('.')) {
+        box.replaceChildren(picture(`../${app.icon}`));
+        // Art that fills its own tile.
+        if (app.icon.startsWith('icons/kit/')) box.classList.add('skinned');
+      }
       else box.textContent = app.icon;
     };
     const pack = choices.icons.find((c) => c.id === look.icons);
@@ -195,10 +342,23 @@
     else {
       // A pack need not cover every app: a missing picture falls back to the usual icon.
       const img = picture(`../icons/${encodeURIComponent(pack.id)}/${encodeURIComponent(app.id)}.${pack.ext ?? 'png'}`);
-      img.onerror = () => { img.remove(); usual(); };
+      img.onerror = () => { img.remove(); box.classList.remove('skinned'); usual(); void restyle(box, app, pack.id); };
+      box.classList.add('skinned');
       box.append(img);
     }
     return box;
+  }
+
+  // No picture for this app in the pack: recolour its own, if it is drawn like the kit's.
+  async function restyle(box: HTMLElement, app: App, pack: string) {
+    if (drawn[app.id] || !app.icon.endsWith('.svg')) return;
+    try {
+      const reply = await fetch(`../${app.icon}`);
+      const svg = reply.ok ? restyleIcon(await reply.text(), pack) : null;
+      if (svg) { box.classList.add('skinned'); box.replaceChildren(picture(`data:image/svg+xml,${encodeURIComponent(svg)}`)); }
+    } catch {
+      // The usual icon is already showing.
+    }
   }
 
   function picture(src: string) {
@@ -238,6 +398,7 @@
     const b = el('button');
     b.setAttribute('aria-label', app.name);
     b.append(icon(app), ...(label ? [el('span', app.name)] : []));
+    if (app.badge) { const mark = el('em', app.badge); mark.className = 'icon-badge'; b.append(mark); }
     holdable(b, key, () => { if (!editing) void openApp(app.id); });
     return b;
   }
@@ -399,7 +560,7 @@
     const b = el('button', undefined, () => {
       notes = notes.filter((other) => other !== n);
       showNotes();
-      void openApp(n.app);
+      void openApp(n.app, n.data);
     });
     b.className = 'note';
     const head = el('b', n.title);
@@ -505,7 +666,12 @@
     });
   }
 
-  const saveLook = () => void native('app', { app: 'settings', name: 'save', data: look }).catch(() => {});
+  // Saves not yet answered. A refresh that overtakes one carries the old look, which must not win.
+  let saving = 0;
+  const saveLook = () => {
+    saving++;
+    void native('app', { app: 'settings', name: 'save', data: look }).catch(() => {}).finally(() => { saving--; });
+  };
 
   function saveLayout() {
     look.layout = [spot.px, spot.py, spot.mx, spot.my, +spot.lockPhone, +spot.lockMini].join(',');
@@ -624,7 +790,7 @@
     if (d.type === 'open') {
       apps = Array.isArray(d.apps) ? d.apps : [];
       choices = d.choices;
-      setLook(d.look);
+      setLook(saving ? {} : d.look);
       setQuiet(look.dnd);
       tick();
       $('phone').hidden = false;
@@ -641,7 +807,7 @@
     else if (d.type === 'notify') {
       // Nothing from an app the player hasn't got.
       if (apps.some((a) => a.id === d.app && !a.installed)) return;
-      const n: Note = { app: d.app, title: d.title, text: d.text, time: now() };
+      const n: Note = { app: d.app, title: d.title, text: d.text, data: d.data, time: now() };
       // Nothing to keep for a text that arrives with Messages already open.
       if (!(d.app === 'messages' && current?.id === 'messages')) notes = [n, ...notes].slice(0, 30);
       showNotes();
@@ -663,7 +829,15 @@
         flash($('toasts'), node, 5000);
       }
     } else if (d.type === 'call') onCall(d.call);
-    else if (d.type === 'event' && current?.id === d.app) listeners.get(d.event)?.(d.data);
+    else if (d.type === 'event') {
+      if (d.app === 'photos' && d.event === 'photo' && d.data.id === own.id) { own.data = d.data.data; paper(); }
+      if (d.app === 'photos' && d.event === 'thumb' && picker) {
+        picker.thumbs.set(d.data.id, d.data.data);
+        const img = $('glass').querySelector<HTMLImageElement>(`.picker img[data-id="${d.data.id}"]`);
+        if (img) img.src = d.data.data;
+      }
+      if (current?.id === d.app) listeners.get(d.event)?.(d.data);
+    }
   });
 
   let pulledFrom: number | null = null;
@@ -681,7 +855,7 @@
   function onCall(call: { state: string }) {
     clearInterval(ringer);
     if (call.state === 'incoming') {
-      const again = () => { if (!quiet) ring(); };
+      const again = () => { if (!quiet) ring(look.ringtone || look.sound); };
       ringer = window.setInterval(again, 2000);
     } else {
       notes = notes.filter((n) => !(n.app === 'calls' && n.title === 'Incoming call'));
@@ -749,12 +923,13 @@
 
   // Browser preview only: fake server answers.
   const mockChoices = {
-    themes: [{ id: 'default', name: 'Flare' }, { id: 'neon', name: 'Neon' }],
-    wallpapers: [{ id: 'sunset', name: 'Sunset', file: 'sunset.svg' }, { id: 'grid', name: 'Grid', file: 'grid.svg' }, { id: 'flare', name: 'Flare', file: 'flare.svg' }],
-    icons: [{ id: 'default', name: 'Colour' }, { id: 'mono', name: 'Mono', ext: 'svg' }],
+    themes: [{ id: 'default', name: 'Flare' }, { id: 'neon', name: 'Neon' }, { id: 'ocean', name: 'Ocean' }, { id: 'forest', name: 'Forest' }, { id: 'candy', name: 'Candy' }, { id: 'gold', name: 'Gold' }, { id: 'ember', name: 'Ember' }, { id: 'slate', name: 'Slate' }],
+    wallpapers: [{ id: 'sunset', name: 'Sunset', file: 'sunset.svg' }, { id: 'grid', name: 'Grid', file: 'grid.svg' }, { id: 'flare', name: 'Flare', file: 'flare.svg' }, { id: 'aurora', name: 'Aurora', file: 'aurora.svg' }, { id: 'peaks', name: 'Peaks', file: 'peaks.svg' }, { id: 'rain', name: 'Night rain', file: 'rain.svg' }, { id: 'waves', name: 'Waves', file: 'waves.svg' }, { id: 'dunes', name: 'Dunes', file: 'dunes.svg' }, { id: 'contour', name: 'Contour', file: 'contour.svg' }, { id: 'bloom', name: 'Bloom', file: 'bloom.svg' }, { id: 'hive', name: 'Hive', file: 'hive.svg' }],
+    icons: [{ id: 'default', name: 'Colour' }, { id: 'mono', name: 'Mono', ext: 'svg' }, { id: 'outline', name: 'Outline', ext: 'svg' }, { id: 'glow', name: 'Glow', ext: 'svg' }],
     carriers: [{ id: 'flare', name: 'FlareCell' }, { id: 'tide', name: 'Tide' }],
     version: '0.2.0',
-    sounds: [{ id: 'chime', name: 'Chime' }, { id: 'bell', name: 'Bell', file: 'bell.ogg' }, { id: 'none', name: 'None' }],
+    cases: [{ id: 'none', name: 'None' }, { id: 'midnight', name: 'Midnight' }, { id: 'coral', name: 'Coral' }, { id: 'gold', name: 'Gold' }, { id: 'carbon', name: 'Carbon' }, { id: 'stripes', name: 'Stripes' }, { id: 'camo', name: 'Camo' }, { id: 'leather', name: 'Leather' }, { id: 'clear', name: 'Clear' }],
+    sounds: [{ id: 'chime', name: 'Chime' }, { id: 'bell', name: 'Bell', file: 'bell.ogg' }, { id: 'pop', name: 'Pop', file: 'pop.ogg' }, { id: 'drop', name: 'Drop', file: 'drop.ogg' }, { id: 'marimba', name: 'Marimba', file: 'marimba.ogg' }, { id: 'pulse', name: 'Pulse', file: 'pulse.ogg' }, { id: 'glass', name: 'Glass', file: 'glass.ogg' }, { id: 'flare', name: 'Flare', file: 'flare.ogg' }, { id: 'none', name: 'None' }],
   };
   function mock({ app, name }: { app: string; name: string }) {
     const answers: Record<string, unknown> = {
@@ -771,7 +946,7 @@
 
   if (!inGame) {
     window.postMessage({ type: 'open', number: '555-0001', look, choices: mockChoices, apps: [
-      ...[['messages', 'Messages'], ['contacts', 'Contacts'], ['store', 'App Store'], ['settings', 'Settings'], ['notes', 'Notes'], ['calculator', 'Calculator']]
+      ...[['messages', 'Messages'], ['contacts', 'Contacts'], ['store', 'App Store'], ['settings', 'Settings'], ['notes', 'Notes'], ['calculator', 'Calculator'], ['clock', 'Clock']]
         .map(([id, name]) => ({ id, name, icon: '•', description: '', builtin: true, preinstalled: false, installed: true })),
       { id: 'taxi', name: 'Taxi', icon: '🚕', description: 'Call a cab to where you are', builtin: false, preinstalled: false, installed: false },
       { id: 'garage', name: 'Garage', icon: '🚗', description: 'Find your parked cars', builtin: false, preinstalled: false, installed: false },

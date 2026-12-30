@@ -22,16 +22,44 @@ viflare.app('calls', async (root, phone) => {
   const face = (name: string) => { const f = el('span', /^\d/.test(name) ? '#' : name.slice(0, 1).toUpperCase()); f.className = 'face'; return f; };
   const page = (...nodes: Node[]) => { const box = el('div'); box.className = 'call-screen'; box.append(...nodes); root.replaceChildren(box); };
 
-  let tab: 'keypad' | 'contacts' = 'keypad';
+  let tab: 'keypad' | 'recent' | 'contacts' = 'keypad';
+  async function recents(box: HTMLElement) {
+    const r = await phone.call('recent');
+    if (r.error) return phone.notice("Couldn't load your calls");
+    const calls = (Array.isArray(r.recent) ? r.recent : []) as { number: string; name: string; at: number; incoming: boolean; answered: boolean }[];
+    if (!calls.length) return box.replaceChildren(el('p', 'No calls yet.'));
+    const list = el('div'); list.className = 'card';
+    for (const c of calls) {
+      const row = el('button', undefined, () => void ask('dial', { number: c.number })); row.className = 'row';
+      const missed = c.incoming && !c.answered;
+      if (missed) row.classList.add('missed');
+      row.setAttribute('aria-label', `Call ${c.name}`);
+      const kind = missed ? 'Missed' : c.incoming ? 'Incoming' : 'Outgoing';
+      const when = new Date(c.at * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const who = el('span'); who.className = 'grow';
+      who.append(el('span', c.name), el('span', `${kind}, ${when}`));
+      row.append(face(c.name), who);
+      list.append(row);
+    }
+    const clear = el('button', 'Clear', async () => { await phone.call('clear'); void recents(box); });
+    clear.className = 'quiet';
+    box.replaceChildren(list, clear);
+  }
   function idle(s: any) {
     const tabs = el('div'); tabs.className = 'call-tabs';
-    for (const [id, label] of [['keypad', 'Keypad'], ['contacts', 'Contacts']] as const) {
+    for (const [id, label] of [['keypad', 'Keypad'], ['recent', 'Recent'], ['contacts', 'Contacts']] as const) {
       const b = el('button', label, () => { tab = id; idle(s); });
       b.setAttribute('aria-pressed', String(tab === id));
       tabs.append(b);
     }
     const message = el('p', s.message ?? `Your number is ${s.mine}`); message.className = 'soft';
     const dial = (to: string) => void ask('dial', { number: to });
+
+    if (tab === 'recent') {
+      const box = el('div'); box.className = 'call-recent';
+      page(tabs, message, box);
+      return void recents(box);
+    }
 
     if (tab === 'contacts') {
       const list = el('div'); list.className = 'card';
@@ -112,6 +140,8 @@ viflare.app('calls', async (root, phone) => {
     const r = await phone.call('state');
     if (r.error) return phone.notice("Couldn't load the phone");
     book = r;
+    // Opened with a number: put it on the keypad. Calling is still the player's press.
+    if (phone.data) { tab = 'keypad'; typed = phone.data; }
     show(r);
   }
   phone.on('call', show);

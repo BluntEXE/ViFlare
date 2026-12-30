@@ -1,6 +1,12 @@
 # Building a ViFlare app
 
-An app is a small resource of your own plus one screen file that the phone loads. `examples/viflare-taxi` is a complete one: copy it and change it.
+An app is a small resource of your own plus one screen file that the phone loads. Start a new one from the template:
+
+```
+tools/newapp.py garage "Ace Garage"
+```
+
+It makes `viflare-garage/`, a working app with a box, a button and a reply from your server, and prints how to install it. New to apps? [FIRST-APP.md](FIRST-APP.md) builds it up into a working garage app and explains each part. Without Python, copy `examples/viflare-myapp` and replace `myapp` and `My App`. `examples/viflare-taxi` is a second complete one.
 
 ## The parts
 
@@ -64,6 +70,7 @@ The function runs each time the player opens the app. `root` is an empty box; fi
 | `notice(text)` | A short message at the bottom of your screen. |
 | `home()`, `open(id)` | Leaves your app. |
 | `look()` | The player's mode, theme, wallpaper, icons, carrier and frost. `volume` (0 to 100) is what the side buttons set: play your app's sounds at that level. |
+| `pickPhoto()` | Shows the player's photos. Resolves to the one they pick, `{ id, thumb }`, or `null`. |
 | `apps()`, `icon(app)` | The apps the player can see, and an app's icon element. |
 
 `setLook` and `setInstalled` exist for Settings and the App Store. Leave them alone.
@@ -97,7 +104,7 @@ RegisterNetEvent('my-taxi:order', function()
 end)
 ```
 
-Also: `GetPlayerByNumber(number)` and `SetPhoneDisabled(src, bool)`. A notification from an app the player has not installed is dropped.
+Also: `GetPlayerByNumber(number)`, `SetPhoneDisabled(src, bool)` and `GetPhoto(src, id)`, the full picture for an `id` your app got from `pickPhoto()`. A notification from an app the player has not installed is dropped.
 
 ## Working with other scripts
 
@@ -166,6 +173,7 @@ A sender name is up to 24 characters and cannot look like a phone number. A regi
 |---|---|
 | `GetPlayerNumber(src)` | A player's number; `nil` until their phone has loaded |
 | `GetPlayerByNumber(number)` | The online player with that number, or `nil` |
+| `GetPhoto(src, id)` | One of that player's photos as a JPEG data URI, or `nil` |
 | `Notify(src, { app, title, text })` | A notification. `app` can be any name; one naming an app the player has not installed is dropped |
 | `SetPhoneDisabled(src, true)` | Shuts the phone and keeps it shut; `false` allows it again |
 
@@ -217,6 +225,8 @@ For your own colours use the theme's variables: `--ground`, `--ink`, `--soft`, `
 `bank` `bell` `calendar` `call` `camera` `car` `chat` `food` `fuel` `garage` `home` `job` `map` `medic` `music` `news` `police` `shop` `star` `tools`
 
 For your own, put a square `icon.png` in `viflare/apps/<id>/` and set `icon = 'apps/<id>/icon.png'`. An emoji also works. To draw an SVG like the kit's, copy one and change the two colours and the path.
+
+Keep that shape and your icon follows the player's icon pack (Mono, Outline, Glow) by itself: one `<rect>` background, then `<path>` lines with `stroke="#fff"` and `fill="none"`. Glow uses your first `stop-color`. PNGs, emoji and other drawings stay as you made them. A picture at `viflare/icons/<pack>/<id>.svg` wins over the automatic one.
 
 ## Keep players safe
 

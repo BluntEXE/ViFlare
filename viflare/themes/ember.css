@@ -1,0 +1,3 @@
+:root { --hot: #ff6b5e; --ground: #16090a; --card: #271113; --bubble: #38181b; --line: #4d2226; }
+:root[data-mode=light] { --ground: #fcf0ef; --bubble: #f7dbd8; --line: #ecc6c2; }
+#dock { background: #ff6b5e2e; }

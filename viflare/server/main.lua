@@ -1,17 +1,26 @@
 -- A config.lua from before calls has no line for them; updating never touches it.
-for _, id in ipairs({ 'calls', 'camera', 'photos' }) do
+-- The optional apps need no line either: each shows once its own resource is started.
+for _, id in ipairs({ 'calls', 'camera', 'photos', 'shop', 'ads', 'jobs', 'business', 'invoices', 'events', 'pulse' }) do
     if Config.Apps[id] == nil then Config.Apps[id] = true end
 end
 
 local apps = Core.registry()
 local allow = Core.limiter(Config.Rate.count, Config.Rate.seconds)
 local ready = false
+local answers = {} -- what an owner said on the phone about a release's additions
 local choices = { themes = Config.Themes, wallpapers = Config.Wallpapers, icons = Config.IconPacks, carriers = Config.Carriers,
+    cases = Config.Cases or { { id = 'none', name = 'None' } },
     -- A config.lua from before sounds has no list.
     sounds = Config.Sounds or { { id = 'chime', name = 'Chime' }, { id = 'none', name = 'None' } },
     boot = Config.BootScreen ~= false,
     home = Config.Home,
     version = GetResourceMetadata and GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or nil }
+if LoadResourceFile then
+    local name = GetCurrentResourceName()
+    for _, problem in ipairs(Core.checkConfig(Config, function(path) return LoadResourceFile(name, path) ~= nil end)) do
+        print('viflare: config.lua: ' .. problem)
+    end
+end
 local numbers = {} -- online player -> number, so exports never wait on the database
 local services = {} -- name players can write to -> the resource that answers it
 
@@ -25,6 +34,8 @@ for _, a in ipairs({
     { id = 'settings', name = 'Settings', icon = '⚙️' },
     { id = 'notes', name = 'Notes', icon = '📝' },
     { id = 'calculator', name = 'Calculator', icon = '🧮' },
+    { id = 'clock', name = 'Clock', icon = '⏰' },
+    { id = 'shop', name = 'Shop', icon = '🏷️' },
 }) do
     a.api = 1
     apps.register(a, GetCurrentResourceName())
@@ -41,6 +52,7 @@ local function numberFor(src)
     if not n then
         n = Core.newNumber(Config.NumberPrefix, Storage.identifierOf, math.random)
         Storage.createAccount(id, n)
+        Storage.saveNews(id, Extras.release, 1) -- nothing is new to a new player
     end
     numbers[src] = n
     return n, id
@@ -55,7 +67,8 @@ end
 local function notify(src, n)
     -- Nothing about an app the owner has turned off.
     if type(n) ~= 'table' or Config.Apps[n.app] == false then return end
-    TriggerClientEvent('viflare:notify', src, { app = tostring(n.app or ''), title = tostring(n.title or ''), text = tostring(n.text or '') })
+    TriggerClientEvent('viflare:notify', src, { app = tostring(n.app or ''), title = tostring(n.title or ''), text = tostring(n.text or ''),
+        data = type(n.data) == 'string' and n.data or nil })
 end
 
 -- A text from a script. The database work runs on its own thread: a call between resources cannot wait.
@@ -78,7 +91,7 @@ local function sendMessage(to, from, text)
     return true
 end
 
-local builtin = { camera = true, photos = true, calls = true, contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true }
+local builtin = { camera = true, photos = true, calls = true, contacts = true, messages = true, store = true, settings = true, notes = true, calculator = true, clock = true, shop = true }
 
 -- One call a player: { number, name, state, other, at }. No `other` on a ringing call means nobody's phone is
 -- ringing: the caller is blocked or the line is on do not disturb, and is not told which.
@@ -103,14 +116,23 @@ local function push(src, message) TriggerClientEvent('viflare:call', src, view(s
 
 local function missed(target, name) notify(target, { app = 'calls', title = 'Missed call', text = name }) end
 
+-- On its own thread: hanging up must not wait for the database.
+local function record(owner, number, incoming, answered)
+    if not owner then return end
+    local at = os.time()
+    CreateThread(function() Storage.logCall(owner, number, incoming, answered, at) end)
+end
+
 local function endCall(src, message)
     local c = calls[src]
     if not c then return end
     calls[src] = nil
+    record(numbers[src], c.number, c.incoming, c.at ~= nil)
     push(src, message)
     local o = c.other and calls[c.other]
     if not o or o.other ~= src then return end
     calls[c.other] = nil
+    record(numbers[c.other], o.number, o.incoming, o.at ~= nil)
     push(c.other, message)
     if o.state == 'incoming' then missed(c.other, o.name) end
 end
@@ -122,17 +144,22 @@ local function dial(p, number)
     end
     if not dials(p.src, os.time()) then return { error = 'too fast' } end
     local target = playerWith(number)
-    if not target then return { error = 'unavailable' } end
-    if calls[target] then return { error = 'busy' } end
+    if not target or calls[target] then
+        -- They still find it under Recent, unless they blocked the caller.
+        if not Storage.isBlocked(number, p.number) then record(number, p.number, true, false) end
+        record(p.number, number, false, false)
+        return { error = target and 'busy' or 'unavailable' }
+    end
     local call = { number = number, name = nameFor(p.number, number), state = 'ringing' }
     calls[p.src] = call
     if not Storage.isBlocked(number, p.number) then
         local caller = nameFor(number, p.number)
         if Core.look(Storage.look(Storage.identifierOf(number)), choices).dnd then
             missed(target, caller)
+            record(number, p.number, true, false)
         else
             call.other = target
-            calls[target] = { number = p.number, name = caller, state = 'incoming', other = p.src }
+            calls[target] = { number = p.number, name = caller, state = 'incoming', other = p.src, incoming = true }
             push(target)
             notify(target, { app = 'calls', title = 'Incoming call', text = caller })
         end
@@ -155,21 +182,121 @@ local function answer(src)
     return {}
 end
 
+local newsFor
+
 -- The apps this player may see, with what they have of them. Copies: the registry's stay as they are.
 local function appsFor(p)
     local have = {}
     for _, row in ipairs(Storage.installed(p.id)) do have[row.app] = true end
     local out = {}
+    local selling = #Extras.wares(choices, {}) > 0
     for _, a in ipairs(apps.list(Config.Apps, function(ace) return IsPlayerAceAllowed(p.src, ace) end)) do
+        -- The Shop shows once something has a price.
+        if a.id == 'shop' and not selling then goto next end
         local own = builtin[a.id] == true and a.resource == GetCurrentResourceName()
         local pre = Config.Preinstalled[a.id] == true
         out[#out + 1] = { id = a.id, name = a.name, icon = a.icon, description = a.description, resource = a.resource,
                           builtin = own, preinstalled = pre, installed = own or pre or have[a.id] == true }
+        if a.id == 'settings' and own and Storage.news(p.id, Extras.release) == 0 and newsFor(p) then out[#out].badge = 'New' end
+        ::next::
     end
     return out
 end
 
 local function mayUpdate(src) return Update.enabled() and IsPlayerAceAllowed(src, 'viflare.update') end
+local function ownedBy(number)
+    local out = {}
+    for _, r in ipairs(Storage.owned(number)) do out[r.kind .. '/' .. r.item] = true end
+    return out
+end
+local function choicesFor(src, number)
+    return Extras.offered(Core.offered(choices, function(ace) return IsPlayerAceAllowed(src, ace) end), ownedBy(number))
+end
+
+-- config.lua with the owner's answers on top.
+local asked
+local configured = {}
+for _, a in ipairs(Extras.apps) do configured[a.id] = Config.Apps[a.id] end
+local fallbacks = { cases = choices.cases, sounds = choices.sounds }
+local function applyExtras()
+    local lists, on = Extras.apply(asked(), answers)
+    for _, l in ipairs(Extras.lists) do choices[l.key] = lists[l.key] or fallbacks[l.key] end
+    for _, a in ipairs(Extras.apps) do
+        if configured[a.id] == nil then Config.Apps[a.id] = on[a.id] end
+    end
+end
+
+local function mayManage(src) return IsPlayerAceAllowed(src, 'viflare.update') end
+-- The optional apps too old for this ViFlare, by name, or nil. Update never writes their folders.
+local function staleApps()
+    local out = {}
+    for _, n in ipairs(Extras.needs) do
+        local id, needed = n[1], n[2]
+        local a = apps.get(id)
+        if a and a.resource == 'viflare-' .. id and Config.Apps[id] then
+            local theirs = GetResourceMetadata(a.resource, 'version', 0)
+            if not theirs or Update.newer(needed, theirs) then out[#out + 1] = a.name end
+        end
+    end
+    return out[1] and out or nil
+end
+-- As config.lua was written: an answer that switched an app on must not stop it being asked about.
+function asked()
+    local written = {}
+    for k, v in pairs(Config) do written[k] = v end
+    written.Apps = {}
+    for k, v in pairs(Config.Apps) do written.Apps[k] = v end
+    for _, a in ipairs(Extras.apps) do written.Apps[a.id] = configured[a.id] end
+    return written
+end
+local function unanswered()
+    for _, g in ipairs(Extras.pending(asked())) do
+        if not answers[g.key] then return true end
+    end
+    return false
+end
+-- The questions, with what was last said to each.
+local function questions()
+    local out = {}
+    for _, g in ipairs(Extras.pending(asked())) do
+        local items, kind = {}, nil
+        for i, e in ipairs(g.items) do items[i] = { id = e.id, name = e.name, file = e.file, ext = e.ext } end
+        for _, l in ipairs(Extras.lists) do
+            if l.list == g.list then
+                for name, key in pairs(Extras.kinds) do
+                    if key == l.key then kind = name end
+                end
+            end
+        end
+        local a = answers[g.key] or {}
+        out[#out + 1] = { key = g.key, label = g.label, app = g.app ~= nil, kind = kind, items = items, answer = a.answer, price = a.price }
+    end
+    return out
+end
+local bought = Core.limiter(1, 30) -- a second press must not be charged twice
+local function wares(p)
+    local seen = Core.offered(choices, function(ace) return IsPlayerAceAllowed(p.src, ace) end)
+    return Extras.wares(seen, ownedBy(p.number))
+end
+
+-- What's new for one player. Nothing until the owner has said what players get, so nobody is shown half of it.
+function newsFor(p)
+    if unanswered() then return end
+    local n = Extras.news(choicesFor(p.src, p.number), wares(p))
+    if not Config.Apps.shop then n.shop = {} end
+    n.groups = Extras.new.groups == true and Config.Apps.messages == true
+    n.currency, n.apps = Config.Currency or '$', {}
+    for _, a in ipairs(apps.list(Config.Apps, function(ace) return IsPlayerAceAllowed(p.src, ace) end)) do
+        if Extras.new.apps[a.id] or (Extras.new.serverApps and not builtin[a.id]) then n.apps[#n.apps + 1] = { id = a.id } end
+    end
+    if n.free[1] or n.shop[1] or n.groups or n.apps[1] then return n end
+end
+-- Said once. The badge on Settings stays until it is opened.
+local function tellNews(p)
+    if Storage.news(p.id, Extras.release) ~= nil or not newsFor(p) then return end
+    Storage.saveNews(p.id, Extras.release, 0)
+    notify(p.src, { app = 'settings', title = "What's new in ViFlare", text = 'Tap to see what arrived', data = 'whatsnew' })
+end
 local function tell(src, r) TriggerClientEvent('viflare:event', src, 'settings', 'update', r) end
 
 -- Admins hear about a new version once, when they join or within a few hours of it coming out.
@@ -203,12 +330,20 @@ local handlers = {
         hello = function(p) return { ping = GetPlayerPing(p.src) } end,
         -- Once, as the player's game starts: what arrived while they were away.
         join = function(p)
-            local look = Core.look(Storage.look(p.id), choices)
+            local mine = choicesFor(p.src, p.number)
+            local look = Core.look(Storage.look(p.id), mine)
             if mayUpdate(p.src) then announce({ p.src }) end
-            return { unread = Config.Apps.messages and Storage.unread(p.number) or 0, dnd = look.dnd, look = look, choices = choices }
+            if mayManage(p.src) and unanswered() then
+                notify(p.src, { app = 'settings', title = 'New in ViFlare', text = 'Choose what your players get', data = 'new' })
+            end
+            local stale = mayManage(p.src) and staleApps()
+            if stale then notify(p.src, { app = 'settings', title = 'Optional apps need updating', text = table.concat(stale, ', ') }) end
+            tellNews(p)
+            return { unread = Config.Apps.messages and Storage.unread(p.number) + Groups.unread(p.number) or 0, dnd = look.dnd, look = look, choices = mine }
         end,
         apps = function(p)
-            return { apps = appsFor(p), number = p.number, look = Core.look(Storage.look(p.id), choices), choices = choices }
+            local mine = choicesFor(p.src, p.number)
+            return { apps = appsFor(p), number = p.number, look = Core.look(Storage.look(p.id), mine), choices = mine }
         end,
     },
     store = {
@@ -234,6 +369,19 @@ local handlers = {
             return s
         end,
         dial = function(p, d) return dial(p, d.number) end,
+        recent = function(p)
+            local names, out = {}, {}
+            for _, c in ipairs(Storage.contacts(p.number)) do names[c.number] = c.name end
+            for _, r in ipairs(Storage.callLog(p.number)) do
+                out[#out + 1] = { number = r.number, name = names[r.number] or r.number, at = r.called_at,
+                                  incoming = tonumber(r.incoming) == 1, answered = tonumber(r.answered) == 1 }
+            end
+            return { recent = out }
+        end,
+        clear = function(p)
+            Storage.clearCalls(p.number)
+            return {}
+        end,
         answer = function(p) return answer(p.src) end,
         hangup = function(p)
             endCall(p.src, 'Call ended')
@@ -241,7 +389,38 @@ local handlers = {
         end,
     },
     contacts = {
-        list = function(p) return { contacts = Storage.contacts(p.number), number = p.number } end,
+        favourite = function(p, d)
+            if not Core.isNumber(d.number) then return { error = 'invalid' } end
+            Storage.setFavourite(p.number, d.number, d.on == true)
+            return {}
+        end,
+        list = function(p)
+            if Config.Apps.photos then
+                for _, f in ipairs(Storage.faces(p.number)) do
+                    TriggerLatentClientEvent('viflare:event', p.src, 500000, 'contacts', 'face', { number = f.number, data = f.thumb })
+                end
+            end
+            return { contacts = Storage.contacts(p.number), number = p.number }
+        end,
+        -- The player's own photos, to pick a contact's face from.
+        pictures = function(p)
+            local ids = {}
+            if Config.Apps.photos then
+                for _, r in ipairs(Storage.photos(p.number)) do
+                    ids[#ids + 1] = r.id
+                    TriggerLatentClientEvent('viflare:event', p.src, 500000, 'contacts', 'thumb', { id = r.id, data = r.thumb })
+                end
+            end
+            return { ids = ids }
+        end,
+        face = function(p, d)
+            if not Core.isNumber(d.number) then return { error = 'invalid' } end
+            if d.photo ~= nil and not (math.type(d.photo) == 'integer' and Storage.photo(p.number, d.photo)) then
+                return { error = 'no photo' }
+            end
+            Storage.setFace(p.number, d.number, d.photo)
+            return {}
+        end,
         save = function(p, d)
             local name = Core.text(d.name, 32)
             if not name or not Core.isNumber(d.number) then return { error = 'invalid' } end
@@ -260,7 +439,7 @@ local handlers = {
             for name in pairs(services) do names[#names + 1] = name end
             table.sort(names)
             return { threads = Core.threads(Storage.recent(p.number), p.number), contacts = Storage.contacts(p.number),
-                     services = names }
+                     services = names, groups = Groups.threads(p.number) }
         end,
         open = function(p, d)
             local isNumber = Core.isNumber(d.number)
@@ -329,7 +508,47 @@ local handlers = {
         end,
     },
     settings = {
-        get = function(p) return { choices = choices, number = p.number, admin = mayUpdate(p.src) } end,
+        get = function(p)
+            return { choices = choicesFor(p.src, p.number), number = p.number, admin = mayUpdate(p.src),
+                     setup = mayManage(p.src) and #questions() > 0 or nil,
+                     stale = mayManage(p.src) and staleApps() or nil,
+                     news = newsFor(p) and { fresh = Storage.news(p.id, Extras.release) ~= 1 } or nil }
+        end,
+        news = function(p)
+            local n = newsFor(p)
+            if not n then return { error = 'unavailable' } end
+            Storage.saveNews(p.id, Extras.release, 1)
+            TriggerClientEvent('viflare:appsChanged', p.src)
+            return n
+        end,
+        extras = function(p)
+            if not mayManage(p.src) then return { error = 'unavailable' } end
+            return { groups = questions() }
+        end,
+        extras_save = function(p, d)
+            if not mayManage(p.src) or type(d.answers) ~= 'table' then return { error = 'unavailable' } end
+            local save = {}
+            for _, q in ipairs(questions()) do
+                local a = d.answers[q.key]
+                if type(a) == 'table' then
+                    local ok = a.answer == 'free' or a.answer == 'off' or (a.answer == 'shop' and not q.app)
+                    local price = a.answer == 'shop' and math.tointeger(a.price) or 0
+                    if not ok or not price or (a.answer == 'shop' and (price < 1 or price > 1000000000)) then return { error = 'invalid' } end
+                    save[q.key] = { answer = a.answer, price = price }
+                end
+            end
+            for key, a in pairs(save) do
+                Storage.saveExtra(key, a.answer, a.price)
+                answers[key] = a
+            end
+            applyExtras()
+            TriggerClientEvent('viflare:appsChanged', -1)
+            for src in pairs(numbers) do
+                local n, id = numberFor(src)
+                if n then tellNews({ src = src, number = n, id = id }) end
+            end
+            return {}
+        end,
         -- Both answer later: the download takes a moment.
         update_check = function(p)
             if not mayUpdate(p.src) then return { error = 'unavailable' } end
@@ -342,10 +561,25 @@ local handlers = {
             return {}
         end,
         save = function(p, d)
-            Storage.saveLook(p.id, Core.look(d, choices))
+            Storage.saveLook(p.id, Core.look(d, choicesFor(p.src, p.number)))
             return {}
         end,
     },
+}
+-- ViFlare never takes money: the owner's script hears viflare:purchase, charges, and calls Unlock.
+handlers.shop = {
+    list = function(p) return { wares = wares(p), currency = Config.Currency or '$' } end,
+    buy = function(p, d)
+        for _, w in ipairs(wares(p)) do
+            if w.kind == d.kind and w.id == d.id then
+                if w.owned then return { error = 'owned' } end
+                if not bought(p.src .. '/' .. w.kind .. '/' .. w.id, os.time()) then return { error = 'waiting' } end
+                TriggerEvent('viflare:purchase', p.src, { kind = w.kind, id = w.id, name = w.name, price = w.price })
+                return {}
+            end
+        end
+        return { error = 'unavailable' }
+    end,
 }
 handlers.photos = {
     list = function(p)
@@ -382,6 +616,9 @@ handlers.contacts.call = function(p, d)
 end
 -- A conversation can save its number without leaving Messages.
 handlers.messages.save = handlers.contacts.save
+for name, fn in pairs(Groups.handlers({ playerWith = playerWith, nameFor = nameFor, notify = notify })) do
+    handlers.messages[name] = fn
+end
 
 RegisterNetEvent('viflare:req', function(reqId, app, name, data)
     local src = source
@@ -423,7 +660,25 @@ exports('RegisterApp', function(def)
     return ok, err
 end)
 exports('GetPlayerNumber', function(src) return numbers[tonumber(src)] end)
+-- A player's purchase is paid for. On its own thread: a call between resources cannot wait.
+exports('Unlock', function(src, kind, id)
+    src = tonumber(src)
+    local number = numbers[src]
+    if not (ready and number and Extras.kinds[kind] and type(id) == 'string' and #id <= 32) then return false end
+    CreateThread(function()
+        Storage.own(number, kind, id)
+        TriggerClientEvent('viflare:event', src, 'shop', 'unlocked', { kind = kind, id = id })
+        TriggerClientEvent('viflare:appsChanged', src)
+    end)
+    return true
+end)
 exports('GetPlayerByNumber', playerWith)
+-- One of the player's own photos, as a JPEG data URI, for an app they attached it to.
+exports('GetPhoto', function(src, id)
+    local number = numbers[tonumber(src)]
+    if not (ready and Config.Apps.photos and number and math.type(id) == 'integer') then return nil end
+    return Storage.photo(number, id)
+end)
 exports('Notify', notify)
 exports('SendMessage', sendMessage)
 exports('RegisterService', function(name)
@@ -447,6 +702,8 @@ end)
 
 MySQL.ready(function()
     Storage.init()
+    for _, r in ipairs(Storage.extras()) do answers[r.name] = { answer = r.answer, price = r.price } end
+    applyExtras()
     ready = true
     watch()
     TriggerEvent('viflare:ready')

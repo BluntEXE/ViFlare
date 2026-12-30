@@ -15,7 +15,7 @@ A base phone for FiveM-style game servers. Players get calls, messages, contacts
 
 ## What is in it
 
-- **Messages and contacts:** texts between players and from your scripts, unread notes for what you missed, block and delete, and saving a number from a conversation.
+- **Messages and contacts:** texts between players and from your scripts, group messages, unread notes for what you missed, block and delete, and saving a number from a conversation.
 - **Calls:** ring a contact or a number, with a home screen players arrange themselves.
 - **Camera and Photos:** what you see through the phone is the photo, with optional sharing to your Discord.
 - **Updates from the phone:** admins update ViFlare from Settings.
@@ -34,6 +34,8 @@ To try it without building anything, download the zip from this repository's **R
 4. Set the key (arrow up by default: one press opens or minimises, a double press closes), number prefix and which apps show in `viflare/config.lua`. The phone stays shut in the pause menu and while dead. Some platforms do not report the big map, so the phone cannot hide for it there. If your platform has its own phone, turn it off.
 5. If the cursor does not appear when the phone opens, set `WalkWhileOpen = false` in `viflare/config.lua`. Some platforms hide it otherwise.
 
+Give your players [the quick guide](docs/PLAYERS.md).
+
 ## Upgrading from 0.1.0 or 0.2.0
 
 Replace the `viflare` folder once by hand and keep your `config.lua`; from then on admins can update from the phone (see Updates). New database tables are made when it starts. Calls, Camera and Photos switch themselves on. `CallsHeardNearby`, `PhotoPings`, `Home` and `Updates` are new in `config.lua`; add them only if you want to change them.
@@ -42,7 +44,7 @@ Coming from 0.1.0, also add `notes = true, calculator = true` to `Config.Apps`, 
 
 ## Your data
 
-This phone stores data on your server only. Cross-server features and external storage are not included; you build and run them yourself. You are responsible for the security, moderation and privacy of any player data you keep, including what you store with the built-in database. Other resources on your server may be able to read that database.
+This phone stores data on your server only. Give each server its own database: two servers sharing one would number messages over each other. Cross-server features and external storage are not included; you build and run them yourself. You are responsible for the security, moderation and privacy of any player data you keep, including what you store with the built-in database. Other resources on your server may be able to read that database.
 
 To store data elsewhere, rewrite `viflare/server/storage/` and keep its function names and results.
 
@@ -60,9 +62,13 @@ A theme is a stylesheet running in the phone's page. Install only ones you trust
 
 The full guide is [docs/CUSTOMISING.md](docs/CUSTOMISING.md).
 
+## Shop
+
+Phone cases, themes, wallpapers, icon packs and sounds can be sold for your server's money: see [docs/SHOP.md](docs/SHOP.md). Off until you give something a price. After an upgrade, admins choose what the new extras cost, or whether to have them, under **Settings > New in ViFlare**.
+
 ## Calls
 
-The Phone app calls another player from your contacts or by number. Only the two of you hear each other, at full volume at any distance, and you hold your push-to-talk key to speak. `/answer` and `/hangup` work with the phone away. Do not disturb and blocked numbers never ring.
+The Phone app calls another player from your contacts or by number. You hear each other at full volume at any distance, and you hold your push-to-talk key to speak. `/answer` and `/hangup` work with the phone away. Do not disturb and blocked numbers never ring.
 
 Sound needs VI:MP's voice natives. A `config.lua` from before needs `calls = true` in `Config.Apps`. A call takes voice target 30 and returns to plain proximity when it ends, so a radio resource may need switching on again.
 
@@ -80,7 +86,7 @@ Set an app to `false` in `Config.Apps` to take it out, for example `calls = fals
 
 ## Camera and photos
 
-Players take photos in Camera, keep up to 20 in Photos and can share them to your Discord. Make a webhook for the channel and put it in `server.cfg`, never in `config.lua`:
+Players take photos in Camera, keep up to 20 in Photos, set one as their wallpaper and can share them to your Discord. Make a webhook for the channel and put it in `server.cfg`, never in `config.lua`:
 
     set viflare_discord_webhook "https://discord.com/api/webhooks/..."
 
@@ -88,7 +94,7 @@ Without it there is no Share button. To let players ping roles, list them in `co
 
 ## Updates
 
-Admins see **Check for updates** at the bottom of Settings. **Update** downloads the newest release from this repo, replaces ViFlare's files and restarts it. `config.lua`, your own themes and add-on apps are left alone; edits to files that ship with ViFlare are overwritten. Add to `server.cfg`, with your own license:
+Admins open **Software Update** in Settings. **Update Now** downloads the newest release from this repo, replaces ViFlare's files and restarts it. `config.lua`, your own themes and add-on apps are left alone; edits to files that ship with ViFlare are overwritten. Add to `server.cfg`, with your own license:
 
 ```
 add_ace resource.viflare command.refresh allow
@@ -96,6 +102,8 @@ add_ace resource.viflare command.restart allow
 add_ace group.admin viflare.update allow
 add_principal identifier.license:<your license> group.admin
 ```
+
+After an update, players are shown what's new once, after an admin has chosen what they get under **Settings > New in ViFlare**.
 
 To see your license, type `players` in the server console while you are in the game. `viflare_update` in the console does the same as the button. Without the first two lines the update still installs, and takes effect at the next server restart. `Config.Updates = false` turns it off.
 
@@ -105,9 +113,30 @@ Copy its screen folder into `viflare/apps/<id>/`, add the id to `Config.Apps`, s
 
 An app's screen runs inside the phone's page and can do anything the player's phone can, including read their messages. Install only apps you trust.
 
+## Optional apps
+
+Six apps to add if your server wants them. Download `viflare-apps-<version>.zip` from the same release, copy the folders you want into `resources`, add `ensure viflare-pulse` (and so on) after `ensure viflare`, and restart. Their screens are already part of ViFlare, and players get them from the App Store. **Update** in Settings never changes these folders.
+
+| App | What it does | To set up |
+|---|---|---|
+| `viflare-ads` (Classifieds) | Each player posts one short ad | Nothing |
+| `viflare-pulse` (Pulse) | A social feed: posts, photos, follows | Moderators, if you want them: `add_ace group.admin pulse.staff allow` |
+| `viflare-events` (Events) | A shared calendar with reminders | Moderators, if you want them: `add_ace group.admin events.staff allow`. Reminders go 10 real minutes ahead at the normal pace: `set viflare_events_notice 300` (game minutes) |
+| `viflare-jobs` (Jobs) | A board of work to take | Your scripts post the jobs with `exports['viflare-jobs']:AddJob({ title = 'Deliver to the docks', pay = '$400' })` and end them with `FinishJob(id)`: see the top of its `server.lua` |
+| `viflare-business` (Places) | Who is open, hours and menus | `set viflare_places "diner=Flare Diner, club=Night Club"`, then `add_ace group.diner business.diner allow` for each |
+| `viflare-invoices` (Invoices) | Staff bill a number, the player presses Pay | `add_ace group.mechanic invoice.send allow`, and your money script: see the top of its `server.lua` |
+
+Places and Events run on the game clock. A place opens and closes at its set hours (staff can override until the next one), and an event is a time within the next game day, which is 48 real minutes at the normal pace.
+
+To update these apps, unzip the newer apps zip over the old folders. **Update** does not change them; Settings tells you when they are behind. Your settings are in `server.cfg`, and what players saved stays.
+
+Set an app to `false` in `Config.Apps` to hide it. Classifieds and Jobs are cleared on restart.
+
 ## Write an app
 
-The full guide, with the icon set, is [docs/APPS.md](docs/APPS.md). Copy `examples/viflare-taxi` to start.
+Start with [your first app](docs/FIRST-APP.md), a full walkthrough.
+
+The full guide, with the icon set, is [docs/APPS.md](docs/APPS.md). Run `tools/newapp.py garage "Ace Garage"` to start one.
 
 - Screen (`apps/<id>/app.js`): `viflare.app(id, (root, phone) => { ... })`. `phone` has `call(name, data)`, `on(event, fn)`, `home()`, `open(id)`, `look()`, `setLook(change)`, `apps()`, `icon(app)`, `setInstalled(id, on)`, `el(tag, text, onclick)`, `notice(text)`.
 - Server: `exports.viflare:RegisterApp({ id, name, icon, description, permission, api = 1 })`, at start and on `viflare:ready`.

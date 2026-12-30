@@ -7,8 +7,9 @@ local folders = { apps = true, brand = true, client = true, html = true, icons =
                   themes = true, wallpapers = true }
 local busy = false
 -- The app screens this version ships. Any other folder under apps/ is the owner's.
-local shipped = { camera = true, photos = true, calculator = true, calls = true, contacts = true, messages = true, notes = true, settings = true,
-                  store = true, taxi = true }
+local shipped = { camera = true, photos = true, calculator = true, clock = true, calls = true, contacts = true, messages = true, notes = true, settings = true,
+                  store = true, shop = true, taxi = true,
+                  ads = true, jobs = true, business = true, invoices = true, events = true, pulse = true }
 
 local function parts(v)
     local a, b, c = tostring(v):match('^(%d+)%.(%d+)%.(%d+)$')
