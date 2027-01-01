@@ -48,7 +48,9 @@ end
 -- A scripted camera, moved every frame for as long as it is the current one.
 local function start()
     yaw, pitch, toYaw, toPitch = 0.0, 0.0, 0.0, 0.0
-    local mine = CreateCamera(GetHashKey('DEFAULT_SCRIPTED_CAMERA'), true)
+    -- VI:MP names it CreateCamera and takes a hash; FasterMP has FiveM's CreateCam.
+    local mine = CreateCamera and CreateCamera(GetHashKey('DEFAULT_SCRIPTED_CAMERA'), true)
+        or CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
     cam = mine
     place(mine)
     RenderScriptCams(true, false, 0, true, false)
@@ -70,9 +72,20 @@ function Camera.request(name, data, cb)
         local x, y = (tonumber(data.x) or 0) * 0.006, (tonumber(data.y) or 0) * 0.006
         toYaw, toPitch = toYaw - x, math.max(-1.1, math.min(0.9, toPitch - y))
     elseif name == 'snap' then
-        if not TakeVimpScreenshot then return cb({ error = 'unavailable' }) end
-        return TakeVimpScreenshot({ width = 1920, quality = 0.85 }, function(shot, err)
-            cb(shot and { data = shot } or { error = tostring(err) })
+        if TakeVimpScreenshot then
+            return TakeVimpScreenshot({ width = 1920, quality = 0.85 }, function(shot, err)
+                cb(shot and { data = shot } or { error = tostring(err) })
+            end)
+        end
+        -- FasterMP: the game's frame as a PNG, ready some frames after it is asked for.
+        if not (phone and phone.photo and phone.photo(960)) then return cb({ error = 'unavailable' }) end
+        return CreateThread(function()
+            local png, why
+            repeat
+                Wait(0)
+                png, why = phone.photo_poll()
+            until png or why
+            cb(png and { data = 'data:image/png;base64,' .. png } or { error = tostring(why) })
         end)
     elseif name == 'save' then
         TriggerLatentServerEvent('viflare:photoSave', 500000, data.data, data.thumb)

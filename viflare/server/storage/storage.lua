@@ -40,6 +40,23 @@ function Storage.recent(me) return q('recent', me, me) end
 function Storage.markSeen(me, other) q('markSeen', me, other) end
 function Storage.unread(me) return one('unread', me) end
 function Storage.deleteConversation(me, other) q('hideSent', me, other) q('hideReceived', me, other) end
+function Storage.switches(identifier)
+    local r = q('switches', identifier)[1]
+    return { airplane = r and tonumber(r.airplane) or 0, hideid = r and tonumber(r.hide_id) == 1 or false,
+             online = r and tonumber(r.show_online) == 1 or false }
+end
+function Storage.saveSwitches(identifier, s) q('saveSwitches', identifier, s.airplane, s.hideid and 1 or 0, s.online and 1 or 0) end
+function Storage.reactions(kind, from, to) return q('reactions', kind, from, to) end
+function Storage.react(kind, message, number, mark)
+    if mark then q('react', kind, message, number, mark) else q('unreact', kind, message, number) end
+end
+function Storage.muted(owner)
+    local out = {}
+    for _, r in ipairs(q('muted', owner)) do out[r.thread] = true end
+    return out
+end
+function Storage.isMuted(owner, thread) return one('isMuted', owner, thread) ~= nil end
+function Storage.setMuted(owner, thread, on) q(on and 'mute' or 'unmute', owner, thread) end
 function Storage.isBlocked(owner, number) return one('isBlocked', owner, number) ~= nil end
 function Storage.setBlocked(owner, number, on) q(on and 'block' or 'unblock', owner, number) end
 function Storage.notes(owner) return q('notes', owner) end
@@ -65,6 +82,11 @@ function Storage.look(identifier)
         look = look or {}
         look.ringtone = ringtone
     end
+    local muted = one('muted', identifier)
+    if muted then
+        look = look or {}
+        look.muted = muted
+    end
     local case = one('case', identifier)
     if case then
         look = look or {}
@@ -82,10 +104,14 @@ function Storage.saveLook(identifier, l)
     q('saveHome', identifier, l.home or '')
     q('saveCase', identifier, l.case or 'none')
     q('saveRingtone', identifier, l.ringtone or '')
+    q('saveMuted', identifier, l.muted or '')
     q('savePrefs', identifier, l.sound, l.corner, l.volume, l.swap and 1 or 0)
 end
 
 
+function Storage.ownPhoto(owner, id) return q('ownPhoto', owner, id)[1] end
+function Storage.attach(kind, message, photo) q('attach', kind, message, photo.data, photo.thumb) end
+function Storage.attachment(kind, message) return q('attachment', kind, message)[1] end
 function Storage.photos(owner) return q('photos', owner) end
 function Storage.photo(owner, id) return one('photo', owner, id) end
 function Storage.addPhoto(owner, data, thumb, at)
@@ -117,7 +143,7 @@ function Storage.addGroup(name, at)
     q('addGroup', id, name, at)
     return id
 end
-function Storage.deleteGroup(id) q('deleteGroupMessages', id) q('deleteGroup', id) end
+function Storage.deleteGroup(id) q('dropGroupReactions', id) q('dropGroupAttachments', id) q('deleteGroupMessages', id) q('deleteGroup', id) end
 function Storage.addMember(id, number) q('addMember', id, number, lastGroupMessage, lastGroupMessage) end
 function Storage.removeMember(id, number) q('removeMember', id, number) end
 function Storage.members(id)
@@ -128,7 +154,9 @@ end
 function Storage.myGroups(number) return q('myGroups', number) end
 function Storage.saveGroupMessage(id, sender, body, at)
     lastGroupMessage = lastGroupMessage + 1
-    q('saveGroupMessage', lastGroupMessage, id, sender, body, at)
+    local message = lastGroupMessage -- taken before the database call, so a photo goes to the right one
+    q('saveGroupMessage', message, id, sender, body, at)
+    return message
 end
 function Storage.groupMessages(id, since, reader) return q('groupMessages', id, since, reader) end
 function Storage.groupUnread(id, seen, reader) return one('groupUnread', id, seen, reader, reader) end

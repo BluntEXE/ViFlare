@@ -1,6 +1,6 @@
 -- A config.lua from before calls has no line for them; updating never touches it.
 -- The optional apps need no line either: each shows once its own resource is started.
-for _, id in ipairs({ 'calls', 'camera', 'photos', 'shop', 'ads', 'jobs', 'business', 'invoices', 'events', 'pulse' }) do
+for _, id in ipairs({ 'calls', 'camera', 'photos', 'shop', 'ads', 'jobs', 'business', 'invoices', 'events', 'pulse', 'gazette', 'snake' }) do
     if Config.Apps[id] == nil then Config.Apps[id] = true end
 end
 
@@ -64,6 +64,21 @@ local function playerWith(number)
     end
 end
 
+-- When this number's airplane mode was switched on, or nil.
+function Airplane(number)
+    local id = Storage.identifierOf(number)
+    local since = id and Storage.switches(id).airplane or 0
+    return since > 0 and since or nil
+end
+
+-- A player's look, with their switches on it.
+local function lookOf(identifier, mine)
+    local look = Storage.look(identifier) or {}
+    local s = Storage.switches(identifier)
+    look.airplane, look.hideid, look.online = s.airplane > 0, s.hideid, s.online
+    return Core.look(look, mine)
+end
+
 local function notify(src, n)
     -- Nothing about an app the owner has turned off.
     if type(n) ~= 'table' or Config.Apps[n.app] == false then return end
@@ -82,10 +97,10 @@ local function sendMessage(to, from, text)
         if not Storage.identifierOf(number) or Storage.isBlocked(number, from) then return end
         local message = { sender = from, recipient = number, body = body, created_at = os.time() }
         message.id = Storage.saveMessage(from, number, body, message.created_at)
-        local target = playerWith(number)
+        local target = not Airplane(number) and playerWith(number)
         if target then
             TriggerClientEvent('viflare:event', target, 'messages', 'message', message)
-            notify(target, { app = 'messages', title = from, text = body })
+            if not Storage.isMuted(number, from) then notify(target, { app = 'messages', title = from, text = body }) end
         end
     end)
     return true
@@ -123,15 +138,25 @@ local function record(owner, number, incoming, answered)
     CreateThread(function() Storage.logCall(owner, number, incoming, answered, at) end)
 end
 
+-- FasterMP has no per-game voice targets: its `voice` resource puts both ends on a channel.
+local function voice(event, id, channel, how)
+    if not (GetGameName and GetGameName() == 'sixm') then return end
+    TriggerEvent(event, id, channel, how)
+    -- Lets a FasterMP that has the setting open the mic for the call. Others ignore it.
+    TriggerClientEvent('sixm:voice:call', id, how == 'phone')
+end
+
 local function endCall(src, message)
     local c = calls[src]
     if not c then return end
     calls[src] = nil
+    if c.channel then voice('voice:leave', src, c.channel) end
     record(numbers[src], c.number, c.incoming, c.at ~= nil)
     push(src, message)
     local o = c.other and calls[c.other]
     if not o or o.other ~= src then return end
     calls[c.other] = nil
+    if o.channel then voice('voice:leave', c.other, o.channel) end
     record(numbers[c.other], o.number, o.incoming, o.at ~= nil)
     push(c.other, message)
     if o.state == 'incoming' then missed(c.other, o.name) end
@@ -143,23 +168,25 @@ local function dial(p, number)
         return { error = 'no such number' }
     end
     if not dials(p.src, os.time()) then return { error = 'too fast' } end
-    local target = playerWith(number)
+    if Airplane(p.number) then return { error = 'airplane' } end
+    local shown = Storage.switches(p.id).hideid and 'Private number' or p.number
+    local target = not Airplane(number) and playerWith(number)
     if not target or calls[target] then
         -- They still find it under Recent, unless they blocked the caller.
-        if not Storage.isBlocked(number, p.number) then record(number, p.number, true, false) end
+        if not Storage.isBlocked(number, p.number) then record(number, shown, true, false) end
         record(p.number, number, false, false)
         return { error = target and 'busy' or 'unavailable' }
     end
     local call = { number = number, name = nameFor(p.number, number), state = 'ringing' }
     calls[p.src] = call
     if not Storage.isBlocked(number, p.number) then
-        local caller = nameFor(number, p.number)
+        local caller = shown == p.number and nameFor(number, p.number) or shown
         if Core.look(Storage.look(Storage.identifierOf(number)), choices).dnd then
             missed(target, caller)
-            record(number, p.number, true, false)
+            record(number, shown, true, false)
         else
             call.other = target
-            calls[target] = { number = p.number, name = caller, state = 'incoming', other = p.src, incoming = true }
+            calls[target] = { number = shown, name = caller, state = 'incoming', other = p.src, incoming = true }
             push(target)
             notify(target, { app = 'calls', title = 'Incoming call', text = caller })
         end
@@ -177,10 +204,22 @@ local function answer(src)
     if not o then return { error = 'no call' } end
     c.state, o.state = 'active', 'active'
     c.at, o.at = os.time(), os.time()
+    -- The caller's id makes the channel this call's own. Far above the numbers radios use.
+    c.channel = 74000 + c.other
+    o.channel = c.channel
+    voice('voice:join', src, c.channel, 'phone')
+    voice('voice:join', c.other, o.channel, 'phone')
     push(src)
     push(c.other)
     return {}
 end
+
+-- Muted stays on the channel to hear, and is heard only by whoever stands near.
+RegisterNetEvent('viflare:callMute', function(on)
+    local src = source
+    local c = calls[src]
+    if c and c.channel then voice('voice:join', src, c.channel, on == true and 'listen' or 'phone') end
+end)
 
 local newsFor
 
@@ -331,7 +370,7 @@ local handlers = {
         -- Once, as the player's game starts: what arrived while they were away.
         join = function(p)
             local mine = choicesFor(p.src, p.number)
-            local look = Core.look(Storage.look(p.id), mine)
+            local look = lookOf(p.id, mine)
             if mayUpdate(p.src) then announce({ p.src }) end
             if mayManage(p.src) and unanswered() then
                 notify(p.src, { app = 'settings', title = 'New in ViFlare', text = 'Choose what your players get', data = 'new' })
@@ -339,11 +378,11 @@ local handlers = {
             local stale = mayManage(p.src) and staleApps()
             if stale then notify(p.src, { app = 'settings', title = 'Optional apps need updating', text = table.concat(stale, ', ') }) end
             tellNews(p)
-            return { unread = Config.Apps.messages and Storage.unread(p.number) + Groups.unread(p.number) or 0, dnd = look.dnd, look = look, choices = mine }
+            return { unread = Config.Apps.messages and not look.airplane and Storage.unread(p.number) + Groups.unread(p.number) or 0, dnd = look.dnd, look = look, choices = mine }
         end,
         apps = function(p)
             local mine = choicesFor(p.src, p.number)
-            return { apps = appsFor(p), number = p.number, look = Core.look(Storage.look(p.id), mine), choices = mine }
+            return { apps = appsFor(p), number = p.number, look = lookOf(p.id, mine), choices = mine }
         end,
     },
     store = {
@@ -400,7 +439,14 @@ local handlers = {
                     TriggerLatentClientEvent('viflare:event', p.src, 500000, 'contacts', 'face', { number = f.number, data = f.thumb })
                 end
             end
-            return { contacts = Storage.contacts(p.number), number = p.number }
+            local contacts = Storage.contacts(p.number)
+            -- Only for people who chose to show it, and never from airplane mode.
+            for _, c in ipairs(contacts) do
+                local id = playerWith(c.number) and Storage.identifierOf(c.number)
+                local s = id and Storage.switches(id)
+                c.online = s and s.online and s.airplane == 0 and not Storage.isBlocked(c.number, p.number) or nil
+            end
+            return { contacts = contacts, number = p.number }
         end,
         -- The player's own photos, to pick a contact's face from.
         pictures = function(p)
@@ -438,35 +484,47 @@ local handlers = {
             local names = {}
             for name in pairs(services) do names[#names + 1] = name end
             table.sort(names)
-            return { threads = Core.threads(Storage.recent(p.number), p.number), contacts = Storage.contacts(p.number),
+            local rows = Core.arrived(Storage.recent(p.number), p.number, Airplane(p.number))
+            local threads, muted = Core.threads(rows, p.number), Storage.muted(p.number)
+            for _, t in ipairs(threads) do t.muted = muted[t.number] end
+            return { threads = threads, contacts = Storage.contacts(p.number),
                      services = names, groups = Groups.threads(p.number) }
         end,
         open = function(p, d)
             local isNumber = Core.isNumber(d.number)
             if not isNumber and not Core.isService(d.number) then return { error = 'invalid' } end
-            local messages = Storage.conversation(p.number, d.number)
+            local since = Airplane(p.number)
+            local messages = Core.arrived(Storage.conversation(p.number, d.number), p.number, since)
             -- A name only opens if a script answers to it or has already written.
             if not isNumber and not services[d.number] and #messages == 0 then return { error = 'invalid' } end
-            Storage.markSeen(p.number, d.number)
-            return { messages = messages, number = p.number, blocked = Storage.isBlocked(p.number, d.number),
+            -- Marking now would also mark what has not arrived.
+            if not since then Storage.markSeen(p.number, d.number) end
+            return { messages = Groups.marks('d', messages), number = p.number, blocked = Storage.isBlocked(p.number, d.number),
+                     muted = Storage.isMuted(p.number, d.number),
                      noReply = not isNumber and not services[d.number] }
         end,
         send = function(p, d)
-            local body = Core.text(d.body, 500)
+            local body, photo = Core.message(d, function(id) return Config.Apps.photos and Storage.ownPhoto(p.number, id) end)
             local isNumber = Core.isNumber(d.number)
-            if not body or not (isNumber or Core.isService(d.number)) then return { error = 'invalid' } end
+            if not body then return { error = photo } end
+            if Airplane(p.number) then return { error = 'airplane' } end
+            if not (isNumber or Core.isService(d.number)) or (photo and not isNumber) then return { error = 'invalid' } end
             if not isNumber and not services[d.number] then return { error = 'no reply' } end
             if isNumber and not Storage.identifierOf(d.number) then return { error = 'no such number' } end
             local message = { sender = p.number, recipient = d.number, body = body, created_at = os.time() }
             -- Blocked: the sender is not told, and nothing is kept.
             if Storage.isBlocked(d.number, p.number) then return { message = message } end
             message.id = Storage.saveMessage(p.number, d.number, body, message.created_at)
+            if photo then
+                Storage.attach('d', message.id, photo)
+                message.photo = 1
+            end
             -- Only messages to a script's own name are announced, never those between players.
             if not isNumber then
                 TriggerEvent('viflare:serviceMessage', d.number, { src = p.src, number = p.number, body = body })
                 return { message = message }
             end
-            local target = playerWith(d.number)
+            local target = not Airplane(d.number) and playerWith(d.number)
             if target then
                 TriggerClientEvent('viflare:event', target, 'messages', 'message', message)
                 -- Named as the recipient saved them, or by number if they haven't.
@@ -474,13 +532,49 @@ local handlers = {
                 for _, c in ipairs(Storage.contacts(d.number)) do
                     if c.number == p.number then name = c.name end
                 end
-                notify(target, { app = 'messages', title = name, text = body })
+                if not Storage.isMuted(d.number, p.number) then notify(target, { app = 'messages', title = name, text = body ~= '' and body or 'Photo' }) end
             end
             return { message = message }
+        end,
+        react = function(p, d)
+            if not Core.isNumber(d.number) then return { error = 'invalid' } end
+            local rows = Core.arrived(Storage.conversation(p.number, d.number), p.number, Airplane(p.number))
+            if Storage.isBlocked(d.number, p.number) then return {} end
+            if not Groups.react('d', rows, p.number, d.id, d.mark) then return { error = 'invalid' } end
+            -- Only to redraw an open conversation: no pop-up.
+            local target = not Airplane(d.number) and playerWith(d.number)
+            if target then TriggerClientEvent('viflare:event', target, 'messages', 'message', { sender = p.number }) end
+            return {}
+        end,
+        -- Pictures in one conversation. Only what that player can read there is handed out.
+        pictures = function(p, d)
+            if type(d.ids) ~= 'table' or #d.ids > 100 then return { error = 'invalid' } end
+            local kind, rows = 'd', nil
+            if d.group ~= nil then
+                kind, rows = 'g', Groups.messages(p.number, d.group)
+            elseif Core.isNumber(d.number) then
+                rows = Core.arrived(Storage.conversation(p.number, d.number), p.number, Airplane(p.number))
+            end
+            if not rows then return { error = 'invalid' } end
+            local may = {}
+            for _, m in ipairs(rows) do may[m.id] = m.photo ~= nil end
+            for _, id in ipairs(d.ids) do
+                local a = may[id] and Storage.attachment(kind, id)
+                if a then
+                    TriggerLatentClientEvent('viflare:event', p.src, 500000, 'messages', 'picture',
+                        { kind = kind, id = id, full = d.full == true, data = d.full == true and a.data or a.thumb })
+                end
+            end
+            return {}
         end,
         block = function(p, d)
             if not (Core.isNumber(d.number) or Core.isService(d.number)) then return { error = 'invalid' } end
             Storage.setBlocked(p.number, d.number, d.on == true)
+            return {}
+        end,
+        mute = function(p, d)
+            if not (Core.isNumber(d.number) or Core.isService(d.number)) then return { error = 'invalid' } end
+            Storage.setMuted(p.number, d.number, d.on == true)
             return {}
         end,
         delete = function(p, d)
@@ -561,7 +655,17 @@ local handlers = {
             return {}
         end,
         save = function(p, d)
-            Storage.saveLook(p.id, Core.look(d, choicesFor(p.src, p.number)))
+            local look = Core.look(d, choicesFor(p.src, p.number))
+            Storage.saveLook(p.id, look)
+            local was = Storage.switches(p.id)
+            local since = look.airplane and (was.airplane > 0 and was.airplane or os.time()) or 0
+            Storage.saveSwitches(p.id, { airplane = since, hideid = look.hideid, online = look.online })
+            if since > 0 and was.airplane == 0 then endCall(p.src, 'Call ended') end
+            -- Everything held back arrives at once.
+            if since == 0 and was.airplane > 0 and Config.Apps.messages then
+                local n = Storage.unread(p.number) + Groups.unread(p.number)
+                if n > 0 then notify(p.src, { app = 'messages', title = 'Messages', text = n .. ' unread' }) end
+            end
             return {}
         end,
     },
@@ -616,6 +720,7 @@ handlers.contacts.call = function(p, d)
 end
 -- A conversation can save its number without leaving Messages.
 handlers.messages.save = handlers.contacts.save
+handlers.messages.call = handlers.contacts.call
 for name, fn in pairs(Groups.handlers({ playerWith = playerWith, nameFor = nameFor, notify = notify })) do
     handlers.messages[name] = fn
 end
@@ -693,6 +798,12 @@ exports('SetPhoneDisabled', function(src, off)
 end)
 
 AddEventHandler('onResourceStop', function(resource)
+    -- Stopped mid-call: nothing else would take them off the line or close the mic.
+    if resource == GetCurrentResourceName() then
+        for src, c in pairs(calls) do
+            if c.channel then voice('voice:leave', src, c.channel) end
+        end
+    end
     apps.remove(resource)
     for name, owner in pairs(services) do
         if owner == resource then services[name] = nil end

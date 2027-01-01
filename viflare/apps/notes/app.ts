@@ -14,11 +14,13 @@ viflare.app('notes', async (root, phone) => {
       row.append(text);
       card.append(row);
     }
-    root.replaceChildren(el('h1', 'Notes'), add, el('p'), card);
+    const none = el('p', 'No notes yet'); none.className = 'soft';
+    root.replaceChildren(el('h1', 'Notes'), add, el('p'), card.children.length ? card : none);
   }
 
   function edit(note?: Saved) {
     const body = el('textarea'); body.maxLength = 2000; body.placeholder = 'Write a note'; body.value = note?.body ?? '';
+    body.className = 'note-page';
     const save = el('button', 'Save', async () => {
       if (!body.value.trim()) return phone.notice('The note is empty');
       const s = await phone.call('save', { id: note?.id, body: body.value });
@@ -26,14 +28,15 @@ viflare.app('notes', async (root, phone) => {
       await list();
     });
     save.className = 'go';
-    const back = el('button', 'Back', () => void list()); back.className = 'quiet';
+    const back = phone.back('Notes', () => void list());
     const remove = el('button', 'Delete', async () => {
+      if (remove.textContent !== 'Sure?') { remove.textContent = 'Sure?'; return; }
       const s = await phone.call('delete', { id: note!.id });
       if (s.error) return phone.notice("Couldn't delete");
       await list();
     });
-    remove.className = 'quiet';
-    root.replaceChildren(el('h1', note ? 'Note' : 'New note'), body, save, el('p'), back, ...(note ? [el('p'), remove] : []));
+    remove.className = 'quiet danger';
+    root.replaceChildren(back, el('h1', note ? 'Note' : 'New note'), body, save, ...(note ? [remove] : []));
     body.focus();
   }
 

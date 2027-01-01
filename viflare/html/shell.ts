@@ -24,7 +24,7 @@
   let apps: App[] = [];
   let notes: Note[] = [];
   let current: App | null = null;
-  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '', sound: 'chime', ringtone: '', case: 'none', corner: '', volume: 100, swap: false, home: '' };
+  let look: Look = { mode: 'dark', theme: 'default', wallpaper: 'sunset', icons: 'default', carrier: 'flare', frost: false, dnd: false, layout: '', sound: 'chime', ringtone: '', case: 'none', corner: '', volume: 100, swap: false, home: '', muted: '' };
   let serverCorner = 'top-right';
   const placeToasts = () => { $('toasts').dataset.corner = look.corner || serverCorner; };
   let choices: { home?: { dock?: unknown; grid?: unknown }; wallpapers: Choice[]; icons: Choice[]; carriers: Choice[]; sounds: Choice[]; cases?: Choice[] } = { wallpapers: [], icons: [], carriers: [], sounds: [] };
@@ -32,10 +32,40 @@
 
   window.viflare = { app: (id, mount) => { mounts.set(id, mount); } };
 
+  // FasterMP refuses a message over 32 KB either way, so there a longer one crosses in pieces
+  // (client/parts.lua), which says so when the phone opens. Other platforms take any size.
+  let inPieces = false;
+  const pieces = new Map<number, string>(), whole = new Map<number, (text: string) => void>(), early = new Map<number, string>();
+  let sending = 0;
+  const post = async (name: string, body: string) =>
+    (await fetch(`https://${GetParentResourceName()}/${name}`, { method: 'POST', body })).json();
+
   async function native(name: string, body: unknown): Promise<any> {
     if (!inGame) return mock(body as { app: string; name: string });
-    const r = await fetch(`https://${GetParentResourceName()}/${name}`, { method: 'POST', body: JSON.stringify(body) });
-    return r.json();
+    // Escaped to ASCII, so a cut never lands inside a character.
+    const text = JSON.stringify(body).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    let r;
+    if (!inPieces || text.length <= 30000) r = await post(name, text);
+    else {
+      const id = ++sending;
+      for (let i = 0; i < text.length; i += 12000) {
+        r = await post('part', JSON.stringify({ id, s: text.slice(i, i + 12000), last: i + 12000 >= text.length }));
+      }
+    }
+    if (!r?.viflarePart) return r;
+    const id: number = r.viflarePart;
+    return JSON.parse(early.get(id) ?? await new Promise<string>((done) => whole.set(id, done)));
+  }
+
+  // One piece of a long message from the game. The last one completes a reply or a message.
+  function part(d: { id: number; s: string; last: boolean }) {
+    const text = (pieces.get(d.id) ?? '') + d.s;
+    if (!d.last) { pieces.set(d.id, text); return; }
+    pieces.delete(d.id);
+    const message = JSON.parse(text);
+    if (message.type) window.dispatchEvent(new MessageEvent('message', { data: message }));
+    else if (whole.has(d.id)) { whole.get(d.id)!(text); whole.delete(d.id); }
+    else early.set(d.id, text);
   }
 
   function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, onclick?: () => void) {
@@ -43,6 +73,20 @@
     if (text !== undefined) node.textContent = text;
     if (onclick) node.addEventListener('click', onclick);
     return node;
+  }
+
+  function face(name: string) {
+    const circle = el('span');
+    circle.className = 'face';
+    circle.textContent = /^\d/.test(name) ? '#' : name.slice(0, 1).toUpperCase();
+    return circle;
+  }
+
+  // The way back from a screen: a pill reading "‹ Notes".
+  function back(label: string, onclick: () => void) {
+    const button = el('button', `‹ ${label}`, onclick);
+    button.className = 'quiet back-to';
+    return button;
   }
 
   function flash(parent: HTMLElement, node: HTMLElement, ms: number) {
@@ -70,8 +114,20 @@
   }
 
   // Themes, wallpapers and icon packs are files in this resource; the owner lists them in config.lua.
+  // Light mode needs a darker shade of the theme's colour for text, switches and outlines.
+  function ink() {
+    const root = document.documentElement;
+    root.style.removeProperty('--hot-ink');
+    if (look.mode !== 'light') return;
+    const css = getComputedStyle(root);
+    const value = (name: string) => css.getPropertyValue(name).trim();
+    const shade = readable(value('--hot'), [value('--ground'), value('--bubble')]);
+    if (shade) root.style.setProperty('--hot-ink', shade);
+  }
+
   function setLook(change: Partial<Look>) {
     look = { ...look, ...change };
+    if ('dnd' in change) setQuiet(!!change.dnd);
     document.documentElement.dataset.mode = look.mode;
     document.documentElement.classList.toggle('frost', look.frost);
     readLayout();
@@ -82,6 +138,9 @@
     const css = $('theme') as HTMLLinkElement;
     if (look.theme === 'default') css.removeAttribute('href');
     else css.href = `../themes/${encodeURIComponent(look.theme)}.css${stamp}`;
+    // Now for a theme already loaded, and again once a new one arrives.
+    css.onload = ink;
+    ink();
     const skin = $('case') as HTMLLinkElement;
     const cased = !!look.case && look.case !== 'none';
     if (cased) skin.href = `../themes/case-${encodeURIComponent(look.case)}.css${stamp}`;
@@ -89,6 +148,14 @@
     $('phone').classList.toggle('cased', cased);
     $('mini').classList.toggle('cased', cased);
     paper();
+    for (const tile of document.querySelectorAll<HTMLElement>('.toggles [data-look]')) {
+      const key = tile.dataset.look as 'airplane' | 'hideid' | 'online' | 'mode';
+      tile.setAttribute('aria-pressed', String(key === 'mode' ? look.mode === 'dark' : !!look[key]));
+    }
+    // The plane takes the signal bars' place, as on any phone.
+    $('plane').toggleAttribute('hidden', !look.airplane);
+    $('signal').toggleAttribute('hidden', !!look.airplane);
+    network();
     $('carrier').textContent = choices.carriers.find((c) => c.id === look.carrier)?.name ?? '';
     render();
   }
@@ -196,6 +263,7 @@
     $('app').replaceChildren();
     $('app').hidden = true;
     $('home').hidden = false;
+    turn(page, false);
     $('glass').classList.add('home');
   }
 
@@ -291,6 +359,8 @@
     pickPhoto,
     timePicker,
     el,
+    face,
+    back,
     notice: (text) => {
       const node = el('div', text);
       node.className = 'notice';
@@ -323,6 +393,16 @@
       root.textContent = "This app didn't load.";
     }
   }
+
+  // Any full-screen photo: tap to look closer, move the pointer to look around.
+  const lookAt = (img: HTMLImageElement, x: number, y: number) => {
+    const r = img.parentElement!.getBoundingClientRect();
+    const at = (part: number) => `${Math.min(100, Math.max(0, part * 100))}%`;
+    img.style.transformOrigin = `${at((x - r.left) / r.width)} ${at((y - r.top) / r.height)}`;
+  };
+  const photo = (target: EventTarget | null) => (target instanceof HTMLImageElement && target.closest('.viewer') ? target : null);
+  $('app').addEventListener('click', (e) => { const img = photo(e.target); if (img) { lookAt(img, e.clientX, e.clientY); img.classList.toggle('zoomed'); } });
+  $('app').addEventListener('pointermove', (e) => { const img = photo(e.target); if (img?.classList.contains('zoomed')) lookAt(img, e.clientX, e.clientY); });
 
   function icon(app: App) {
     const box = el('span');
@@ -416,13 +496,71 @@
   function render() {
     home_ = layout();
     $('dock').replaceChildren(...home_.dock.flatMap((id) => { const a = byId(id); return a ? [appButton(a, false, id)] : []; }));
-    $('grid').replaceChildren(...home_.grid.map((item, at) => {
+    const icons = home_.grid.map((item, at) => {
       const b = typeof item === 'string' ? appButton(byId(item)!, true, item) : folderButton(item, at);
       b.dataset.at = String(at);
       return b;
-    }));
+    });
+    const pages: HTMLElement[] = [];
+    for (let i = 0; i < icons.length || !i; i += PAGE) {
+      const sheet = el('div');
+      sheet.className = 'page';
+      sheet.append(...icons.slice(i, i + PAGE));
+      pages.push(sheet);
+    }
+    $('grid').replaceChildren(...pages);
+    $('dots').replaceChildren(...(pages.length < 2 ? [] : pages.map((_, i) => {
+      const dot = el('button', undefined, () => turn(i));
+      dot.setAttribute('aria-label', `Page ${i + 1}`);
+      return dot;
+    })));
+    turn(page, false);
     showFolder();
   }
+
+  // Home screen pages, side by side. Swipe, the wheel or a dot turns them.
+  const PAGE = 16;
+  let page = 0;
+  function turn(to: number, smooth = true) {
+    const grid = $('grid');
+    page = Math.max(0, Math.min(to, grid.children.length - 1));
+    grid.scrollTo({ left: page * grid.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+    Array.from($('dots').children).forEach((dot, i) => dot.setAttribute('aria-current', String(i === page)));
+  }
+
+  let swiped = false;
+  $('home').addEventListener('pointerdown', (e) => {
+    swiped = false;
+    const grid = $('grid');
+    if (editing || grid.children.length < 2 || (e.target as Element).closest('#folder')) return;
+    e.stopPropagation(); // not a drag of the phone
+    const size = $('phone').getBoundingClientRect().width / $('phone').offsetWidth;
+    let by = 0;
+    const move = (m: PointerEvent) => {
+      by = (m.clientX - e.clientX) / size;
+      if (!swiped && Math.abs(by) < 8) return;
+      swiped = true;
+      grid.scrollLeft = page * grid.clientWidth - by;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (swiped) turn(page + (Math.abs(by) > 40 ? -Math.sign(by) : 0));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+  // The end of a swipe is not a tap on the icon under it.
+  $('home').addEventListener('click', (e) => { if (swiped) e.stopPropagation(); }, true);
+
+  let turned = 0;
+  $('home').addEventListener('wheel', (e) => {
+    if (Date.now() - turned < 300) return;
+    turned = Date.now();
+    turn(page + Math.sign(e.deltaY || e.deltaX));
+  }, { passive: true });
 
   function showFolder() {
     document.getElementById('folder')?.remove();
@@ -468,6 +606,7 @@
     b.addEventListener('pointerdown', (e) => {
       moved = false;
       let ghost: HTMLElement | null = null;
+      let side = 0, flip = 0;
       const timer = editing ? 0 : window.setTimeout(() => { moved = true; setEditing(true); }, 500);
       const drag = (m: PointerEvent) => {
         if (!ghost && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 8) return;
@@ -484,6 +623,13 @@
         const box = $('phone').getBoundingClientRect(), size = box.height / $('phone').offsetHeight;
         ghost.style.left = `${(m.clientX - box.left) / size}px`;
         ghost.style.top = `${(m.clientY - box.top) / size}px`;
+        // Held at the side of the screen, it turns the page.
+        const edge = m.clientY >= $('dock').getBoundingClientRect().top ? 0 : m.clientX < box.left + box.width * .07 ? -1 : m.clientX > box.right - box.width * .07 ? 1 : 0;
+        if (edge !== side) {
+          clearInterval(flip);
+          side = edge;
+          if (edge) flip = window.setInterval(() => turn(page + edge), 600);
+        }
         const hit = aim(key, m.clientX, m.clientY);
         mark(hit?.marks ?? []);
         if (hit && hit.before !== undefined && hit.before !== b.nextElementSibling) $('dock').insertBefore(b, hit.before);
@@ -503,6 +649,7 @@
       };
       function stop() {
         clearTimeout(timer);
+        clearInterval(flip);
         ghost?.remove();
         mark([]);
         b.classList.remove('lifted', 'slot', 'away');
@@ -536,18 +683,20 @@
       if (others.length < buttons.length) return { to: { to: 'dock', at }, marks: [[dock, 'aim']], before: others[at] ?? null };
       return { to: { to: 'dock', at }, marks: [[dock, 'aim'], ...others.map((c, i): [Element, string] => [c, i < at ? 'aim-left' : 'aim-right'])] };
     }
-    for (const b of Array.from($('grid').children) as HTMLElement[]) {
-      if (!over(b)) continue;
+    for (const b of Array.from($('grid').querySelectorAll('button'))) {
+      if (!over(b) || !over($('grid'))) continue; // not one on another page
       const r = b.getBoundingClientRect(), at = Number(b.dataset.at), share = (x - r.left) / r.width;
       if (at === key || home_.grid[at] === key) return null;
       // The middle of an icon makes a folder; its edges put the app before or after it.
       if (share > 0.2 && share < 0.8 && typeof key === 'string') return { to: { to: 'onto', at }, marks: [[b, 'aim-onto']] };
       const before = share < 0.5;
-      return { to: { to: 'grid', at: before ? at : at + 1 }, marks: [[b, before ? 'aim-right' : 'aim-left']] };
+      // Lifted from an earlier page, the rest shuffle back one: it must still land on this page.
+      const from = typeof key === 'number' ? key : home_.grid.indexOf(key), slot = before ? at : at + 1;
+      return { to: { to: 'grid', at: from >= 0 && from < page * PAGE ? Math.max(slot, page * PAGE + 1) : slot }, marks: [[b, before ? 'aim-right' : 'aim-left']] };
     }
     // Open ground below the clock: to the end.
     const grid = $('grid').getBoundingClientRect();
-    return y > grid.top - 120 && over($('glass')) ? { to: { to: 'grid', at: home_.grid.length }, marks: [] } : null;
+    return y > grid.top - 120 && over($('glass')) ? { to: { to: 'grid', at: Math.min(home_.grid.length, (page + 1) * PAGE) }, marks: [] } : null;
   }
 
   function mark(marks: [Element, string][]) {
@@ -563,8 +712,8 @@
       void openApp(n.app, n.data);
     });
     b.className = 'note';
-    const head = el('b', n.title);
-    head.append(el('small', n.time));
+    const head = el('b');
+    head.append(el('em', n.title), el('small', n.time));
     b.append(head, el('span', n.text));
     return b;
   }
@@ -592,6 +741,9 @@
     $('miniDate').textContent = $('date').textContent;
   }
 
+  let signal = '';
+  const network = () => { $('network').textContent = `${$('carrier').textContent} · ${look.airplane ? 'Airplane mode' : signal}`; };
+
   // Signal bars come from the server's ping; timing the round trip is the fallback.
   async function ping() {
     if ($('phone').hidden) return;
@@ -602,7 +754,8 @@
     const bars = r.error ? 0 : ms < 80 ? 3 : ms < 180 ? 2 : 1;
     $('signal').querySelectorAll('rect').forEach((bar, i) => bar.classList.toggle('off', i >= bars));
     // Words, not milliseconds: the game's own ping readout measures differently and would disagree.
-    $('network').textContent = `${$('carrier').textContent} · ${['No signal', 'Weak signal', 'Fair signal', 'Good signal'][bars]}`;
+    signal = ['No signal', 'Weak signal', 'Fair signal', 'Good signal'][bars];
+    network();
   }
 
 
@@ -773,7 +926,7 @@
     screen.id = 'boot';
     screen.append(picture(`../brand/${art}.svg`));
     on.append(screen);
-    setTimeout(() => screen.remove(), 1200);
+    setTimeout(() => screen.remove(), 2000);
   }
 
   function hide() {
@@ -787,18 +940,23 @@
 
   window.addEventListener('message', ({ data: d }) => {
     if (!d) return;
-    if (d.type === 'open') {
+    if (d.type === 'part') part(d);
+    else if (d.type === 'open') {
+      inPieces = d.pieces === true;
       apps = Array.isArray(d.apps) ? d.apps : [];
       choices = d.choices;
       setLook(saving ? {} : d.look);
       setQuiet(look.dnd);
       tick();
+      const reopened = $('phone').hidden;
       $('phone').hidden = false;
       boot();
       mini = false;
       showMini();
       if (!current) home();
       else if (!apps.some((a) => a.id === current!.id)) home();
+      // Taken out again mid-call, a phone shows the call.
+      if (reopened && onLine) void openApp('calls');
       void ping();
     } else if (d.type === 'close') { mini = d.mini === true; hide(); }
     else if (d.type === 'look') { choices = d.choices; setLook(d.look); }
@@ -807,16 +965,19 @@
     else if (d.type === 'notify') {
       // Nothing from an app the player hasn't got.
       if (apps.some((a) => a.id === d.app && !a.installed)) return;
+      // Settings, Notifications: "pulse" is switched off, "~pulse" makes no sound.
+      const muted = (look.muted ?? '').split(',');
+      if (muted.includes(d.app)) return;
       const n: Note = { app: d.app, title: d.title, text: d.text, data: d.data, time: now() };
       // Nothing to keep for a text that arrives with Messages already open.
       if (!(d.app === 'messages' && current?.id === 'messages')) notes = [n, ...notes].slice(0, 30);
       showNotes();
-      if (!quiet) ring();
+      if (!quiet && !muted.includes(`~${d.app}`)) ring();
       // In an app: a banner on the phone, as a real one does. The home screen already shows the newest.
       // Put away: the small view shows it, so a pop-up only when the phone is closed altogether.
       if (quiet) return;
       if (!$('phone').hidden) {
-        if (!current) return;
+        if (!current || !$('tray').hidden) return;
         const banner = card(n);
         banner.classList.add('banner');
         banner.addEventListener('click', () => banner.remove());
@@ -841,21 +1002,32 @@
   });
 
   let pulledFrom: number | null = null;
-  $('status').onclick = () => { if (!dragged) $('tray').hidden = false; };
+  // The tray lists what has arrived, so no banner sits over it.
+  const showTray = () => { $('glass').querySelector('.banner')?.remove(); $('tray').hidden = false; };
+  $('status').onclick = () => { if (!dragged) showTray(); };
   $('status').onpointerdown = (e) => { pulledFrom = e.clientY; };
   window.addEventListener('pointerup', (e) => {
-    if (pulledFrom !== null && spot.lockPhone && e.clientY - pulledFrom > 30) $('tray').hidden = false;
+    if (pulledFrom !== null && spot.lockPhone && e.clientY - pulledFrom > 30) showTray();
     pulledFrom = null;
   });
-  $('shut').onclick = () => { $('tray').hidden = true; };
+  $('shut').onclick = () => {
+    $('tray').hidden = true;
+    // Settings under the tray shows the same switches.
+    if (changed && current?.id === 'settings') void openApp('settings');
+    changed = false;
+  };
   $('clear').onclick = () => { notes = []; showNotes(); };
   // Remembered with the player's other settings.
   // An incoming call rings until it is answered or ends, and opens the Phone app if the phone is already out.
   let ringer = 0;
+  let onLine = false;
   function onCall(call: { state: string }) {
+    onLine = call.state !== 'idle';
     clearInterval(ringer);
     if (call.state === 'incoming') {
-      const again = () => { if (!quiet) ring(look.ringtone || look.sound); };
+      // Settings, Notifications: Phone switched off or silent rings nothing.
+      const silent = (look.muted ?? '').split(',').some((m) => m === 'calls' || m === '~calls');
+      const again = () => { if (!quiet && !silent) ring(look.ringtone || look.sound); };
       ringer = window.setInterval(again, 2000);
     } else {
       notes = notes.filter((n) => !(n.app === 'calls' && n.title === 'Incoming call'));
@@ -873,6 +1045,15 @@
     $('mini').classList.toggle('quiet', on);
     $('miniMoon').toggleAttribute('hidden', !on);
     showNotes();
+  }
+  let changed = false;
+  for (const tile of document.querySelectorAll<HTMLElement>('.toggles [data-look]')) {
+    const key = tile.dataset.look as 'airplane' | 'hideid' | 'online' | 'mode';
+    tile.onclick = () => {
+      setLook(key === 'mode' ? { mode: look.mode === 'dark' ? 'light' : 'dark' } : { [key]: !look[key] });
+      changed = true;
+      saveLook();
+    };
   }
   $('dnd').onclick = () => {
     setQuiet(!quiet);

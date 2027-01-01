@@ -1,6 +1,9 @@
 local open, nextId = false, 0
 local pending, handlers, owners = {}, {}, {}
 
+-- FasterMP cannot be relied on to hold the camera still while the game keeps its input.
+if GetGameName and GetGameName() == 'sixm' then Config.WalkWhileOpen = false end
+
 local function request(app, name, data, cb)
     nextId = nextId + 1
     local id = nextId
@@ -21,6 +24,11 @@ local function refresh()
     request('phone', 'apps', {}, function(r)
         -- Closed again before the answer came: do not put the phone back on screen.
         if r.error or not open then return end
+        if not (CreateCamera or CreateCam) then
+            for i = #r.apps, 1, -1 do
+                if r.apps[i].id == 'camera' then table.remove(r.apps, i) end
+            end
+        end
         owners = {}
         for _, a in ipairs(r.apps) do owners[a.id] = a.resource end
         SendNUIMessage({ type = 'open', apps = r.apps, number = r.number, look = r.look, choices = r.choices })
@@ -61,6 +69,8 @@ local function setOpen(value, mini)
     if not open then Camera.stop() end
     SetNuiFocus(open, open)
     SetNuiFocusKeepInput(open and Config.WalkWhileOpen)
+    -- VI:MP: keeping the game's input keeps its mouse too, and disabling controls leaves some clicks through.
+    if SetGameMouseBlocked then SetGameMouseBlocked(open and Config.WalkWhileOpen) end
     if open then refresh() else SendNUIMessage({ type = 'close', mini = mini == true }) end
 end
 
@@ -144,6 +154,18 @@ RegisterNUICallback('app', function(req, cb)
     local resource = owners[req.app]
     if not resource then return cb({ error = 'unavailable' }) end
     if req.app == 'camera' and resource == GetCurrentResourceName() then return Camera.request(req.name, req.data or {}, cb) end
+    if resource == GetCurrentResourceName() and req.app == 'calls' then
+        if req.name == 'mute' then
+            Voice.mute(req.data ~= nil and req.data.on == true)
+            return cb({ muted = Voice.muted })
+        end
+        if req.name == 'state' then
+            return request(req.app, req.name, req.data, function(r)
+                r.muted, r.openMic = Voice.muted, Voice.open()
+                cb(r)
+            end)
+        end
+    end
     if resource == GetCurrentResourceName() then return request(req.app, req.name, req.data, cb) end
     local h = handlers[req.app]
     if not h or h.resource ~= resource then return cb({ error = 'no handler' }) end
@@ -164,6 +186,7 @@ local function cannotCall() return next(off) ~= nil or IsPlayerDead(PlayerId()) 
 RegisterNetEvent('viflare:call', function(call)
     callState = call.state
     Voice.set(call.other)
+    call.muted, call.openMic = Voice.muted, Voice.open()
     SendNUIMessage({ type = 'call', call = call })
     if callState ~= 'idle' and cannotCall() then hangup() end
 end)

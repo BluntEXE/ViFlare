@@ -5,7 +5,7 @@ viflare.app('calls', async (root, phone) => {
 
   const go = (label: string, onclick: () => void) => { const b = el('button', label, onclick); b.className = 'go'; return b; };
   const why: Record<string, string> = {
-    busy: 'Line busy', unavailable: 'Unavailable', 'no such number': 'No phone has that number', 'too fast': 'Wait a moment',
+    busy: 'Line busy', unavailable: 'Unavailable', 'no such number': 'No phone has that number', airplane: 'Airplane mode is on', 'too fast': 'Wait a moment',
   };
   async function ask(name: string, data?: unknown) {
     const r = await phone.call(name, data);
@@ -13,13 +13,15 @@ viflare.app('calls', async (root, phone) => {
   }
 
   const handset = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4c0 1-1 2-2 2C11 21 3 13 3 5c0-1 1-2 3-2z"/></svg>';
-  function round(kind: string, label: string, onclick: () => void) {
-    const b = el('button', undefined, onclick); b.className = `call-button ${kind}`; b.innerHTML = handset;
+  const mic = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3"/></svg>';
+  const micOff = mic.replace('"/></svg>', 'M4 4l16 16"/></svg>');
+  function round(kind: string, label: string, onclick: () => void, icon = handset) {
+    const b = el('button', undefined, onclick); b.className = `call-button ${kind}`; b.innerHTML = icon;
     b.setAttribute('aria-label', label);
     const wrap = el('div'); wrap.className = 'call-action'; wrap.append(b, el('span', label));
     return wrap;
   }
-  const face = (name: string) => { const f = el('span', /^\d/.test(name) ? '#' : name.slice(0, 1).toUpperCase()); f.className = 'face'; return f; };
+  const face = phone.face;
   const page = (...nodes: Node[]) => { const box = el('div'); box.className = 'call-screen'; box.append(...nodes); root.replaceChildren(box); };
 
   let tab: 'keypad' | 'recent' | 'contacts' = 'keypad';
@@ -30,7 +32,8 @@ viflare.app('calls', async (root, phone) => {
     if (!calls.length) return box.replaceChildren(el('p', 'No calls yet.'));
     const list = el('div'); list.className = 'card';
     for (const c of calls) {
-      const row = el('button', undefined, () => void ask('dial', { number: c.number })); row.className = 'row';
+      // A hidden number cannot be rung back.
+      const row = el('button', undefined, () => { if (/^\d{3}-\d{4}$/.test(c.number)) void ask('dial', { number: c.number }); }); row.className = 'row';
       const missed = c.incoming && !c.answered;
       if (missed) row.classList.add('missed');
       row.setAttribute('aria-label', `Call ${c.name}`);
@@ -39,9 +42,16 @@ viflare.app('calls', async (root, phone) => {
       const who = el('span'); who.className = 'grow';
       who.append(el('span', c.name), el('span', `${kind}, ${when}`));
       row.append(face(c.name), who);
-      list.append(row);
+      if (!/^\d{3}-\d{4}$/.test(c.number) || !phone.apps().some((a) => a.id === 'messages')) { list.append(row); continue; }
+      // Beside the row, not in it: tapping the row rings back.
+      const write = el('button', undefined, () => phone.open('messages', c.number));
+      write.className = 'write';
+      write.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>';
+      write.setAttribute('aria-label', `Message ${c.name}`);
+      const line = el('div'); line.className = 'recent'; line.append(row, write);
+      list.append(line);
     }
-    const clear = el('button', 'Clear', async () => { await phone.call('clear'); void recents(box); });
+    const clear = el('button', 'Clear', async () => { if (clear.textContent !== 'Sure?') { clear.textContent = 'Sure?'; return; } await phone.call('clear'); void recents(box); });
     clear.className = 'quiet';
     box.replaceChildren(list, clear);
   }
@@ -71,7 +81,7 @@ viflare.app('calls', async (root, phone) => {
         row.append(face(c.name), who);
         list.append(row);
       }
-      return page(tabs, message, list);
+      return page(tabs, message, list.childElementCount ? list : el('p', 'No contacts yet.'));
     }
 
     const number = el('div', typed); number.className = 'dialled';
@@ -95,6 +105,15 @@ viflare.app('calls', async (root, phone) => {
     const status = el('p'); status.className = 'soft';
     const hint = el('p'); hint.className = 'soft hint';
     const buttons = el('div'); buttons.className = 'call-buttons';
+    if (s.state === 'active') {
+      const mute = round('plain', s.muted ? 'Unmute' : 'Mute', async () => {
+        const r = await phone.call('mute', { on: !s.muted });
+        if (r.error) return phone.notice("Couldn't change that");
+        show({ ...s, muted: r.muted });
+      }, s.muted ? micOff : mic);
+      mute.querySelector('button')!.setAttribute('aria-pressed', String(!!s.muted));
+      buttons.append(mute);
+    }
     buttons.append(round('red', s.state === 'incoming' ? 'Decline' : 'Hang up', () => void ask('hangup')));
     if (s.state === 'ringing') status.textContent = 'Calling\u2026';
     if (s.state === 'incoming') {
@@ -102,8 +121,9 @@ viflare.app('calls', async (root, phone) => {
       buttons.append(round('green', 'Answer', () => void ask('answer')));
     }
     if (s.state === 'active') {
-      hint.textContent = 'Hold N to talk (your push-to-talk key)';
-      const from = Date.now() - (s.seconds ?? 0) * 1000;
+      hint.textContent = s.openMic ? '' : 'Hold N to talk (your push-to-talk key)';
+      // Kept on the call, so a redraw does not set the timer back.
+      const from = (s.from ??= Date.now() - (s.seconds ?? 0) * 1000) as number;
       const show = () => {
         const t = Math.floor((Date.now() - from) / 1000);
         status.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -124,7 +144,8 @@ viflare.app('calls', async (root, phone) => {
     const status = el('p', s.message); status.className = 'soft';
     const buttons = el('div'); buttons.className = 'call-buttons';
     buttons.append(round('green', 'Call again', () => void ask('dial', { number: last.number })));
-    page(picture, el('h2', name), status, buttons);
+    const home = phone.back('Keypad', () => { last = null; tab = 'keypad'; idle({ ...book }); });
+    page(home, picture, el('h2', name), status, buttons);
   }
 
   let last: any = null;

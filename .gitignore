@@ -1,2 +1,17 @@
 node_modules/
+dev/*
+!dev/server.cfg
 viflare/**/*.js
+# The optional apps' screens are written by hand.
+!viflare/apps/ads/app.js
+!viflare/apps/jobs/app.js
+!viflare/apps/business/app.js
+!viflare/apps/invoices/app.js
+!viflare/apps/events/app.js
+!viflare/apps/pulse/app.js
+!viflare/apps/gazette/app.js
+!viflare/apps/snake/app.js
+preview/
+# Working notes, kept on this machine only.
+docs/superpowers/
+dist/

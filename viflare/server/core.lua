@@ -8,6 +8,21 @@ function Core.text(s, max)
     return s
 end
 
+-- A message is words, a photo, or both. `own` looks up one of the sender's photos.
+-- Returns the words and the photo, or nil and the reason.
+function Core.message(d, own)
+    local body = Core.text(d.body, 500)
+    if d.photo == nil then
+        if not body then return nil, 'invalid' end
+        return body
+    end
+    local photo = math.type(d.photo) == 'integer' and own(d.photo)
+    if not photo then return nil, 'no photo' end
+    -- Words too long are refused, not dropped.
+    if not body and type(d.body) == 'string' and d.body:match('%S') then return nil, 'invalid' end
+    return body or '', photo
+end
+
 function Core.isNumber(s)
     return type(s) == 'string' and s:match('^%d%d%d%-%d%d%d%d$') ~= nil
 end
@@ -84,13 +99,23 @@ function Core.registry()
     return r
 end
 
+-- In airplane mode, what others sent since it was switched on has not arrived yet.
+function Core.arrived(rows, me, since)
+    if not since or since == 0 then return rows end
+    local out = {}
+    for _, m in ipairs(rows) do
+        if m.sender == me or m.created_at < since then out[#out + 1] = m end
+    end
+    return out
+end
+
 function Core.threads(rows, me)
     local out, byNumber = {}, {}
     for _, m in ipairs(rows) do
         local other = m.sender == me and m.recipient or m.sender
         local t = byNumber[other]
         if not t then
-            t = { number = other, body = m.body, at = m.created_at, unread = 0 }
+            t = { number = other, body = m.body, at = m.created_at, unread = 0, photo = m.photo ~= nil or nil }
             byNumber[other] = t
             out[#out + 1] = t
         end
@@ -181,6 +206,12 @@ function Core.look(wanted, choices)
         swap = wanted.swap == true or wanted.swap == 1,
         frost = wanted.frost == true or wanted.frost == 1,
         dnd = wanted.dnd == true or wanted.dnd == 1,
+        -- Kept apart from the rest of the look, in viflare_switches.
+        airplane = wanted.airplane == true,
+        hideid = wanted.hideid == true,
+        online = wanted.online == true,
+        -- Apps whose notifications are switched off ("pulse") or silent ("~pulse").
+        muted = type(wanted.muted) == 'string' and #wanted.muted <= 1000 and wanted.muted:match('^[%w_,~-]*$') and wanted.muted or '',
         -- The home screen as the player arranged it, read and checked by the page. Empty: the owner's.
         home = type(wanted.home) == 'string' and #wanted.home <= 4000 and wanted.home or '',
         -- Where the player put the phone and its small view: "x,y,x,y,locked,locked". Empty: as shipped.

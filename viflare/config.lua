@@ -14,6 +14,8 @@ Config = {
     -- People standing close hear your side of a phone call, as they would in real life. false: only the
     -- player you rang hears you.
     CallsHeardNearby = true,
+    -- Your microphone is open during a call, with a Mute button. false: players hold push-to-talk instead.
+    CallsOpenMic = true,
     -- Discord roles players may ping when sharing a photo: { PD = 'role id' }. Empty: no Notify row.
     -- The webhook goes in server.cfg: set viflare_discord_webhook "https://discord.com/api/webhooks/..."
     PhotoPings = {},

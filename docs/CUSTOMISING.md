@@ -77,6 +77,10 @@ An entry with no `file` plays the built-in chime, and the id `none` is silent. A
 
 Both are on by default. A `config.lua` from an earlier version does not list them: add `notes = true, calculator = true` to `Config.Apps`. Remove either line to turn that app off.
 
+## Readable in light mode
+
+`--hot` fills buttons and is often too pale to read as text on white. In light mode the phone darkens it until it can be read, and uses that shade for coloured text, switches and outlines. Your theme needs nothing extra. Write `--hot` as a hex colour, such as `#3df0c8`, for this to work.
+
 ## Theme colours in Settings
 
 Each theme shows a swatch made from the `--ground` and `--hot` hex colours in its stylesheet. A theme without them shows just its name.

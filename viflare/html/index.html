@@ -18,20 +18,22 @@
     </div>
     <div id="glass">
       <div id="wallpaper"></div>
-      <button id="status" aria-label="Notifications"><span class="side"><span id="time"></span><span id="carrier"></span></span><i></i><span class="side"><span id="dot" hidden></span><svg id="moon" hidden width="12" height="12" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Do not disturb"><path d="M21 14.5A9.5 9.5 0 019.5 3a9.5 9.5 0 1011.5 11.5z"/></svg><svg id="signal" width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><rect y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="1" width="3" height="11" rx="1"/></svg><span id="battery" hidden><span id="level"></span><b><b id="fill"></b></b></span></span></button>
+      <button id="status" aria-label="Notifications"><span class="side"><span id="time"></span><span id="carrier"></span></span><i></i><span class="side"><span id="dot" hidden></span><svg id="moon" hidden width="12" height="12" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Do not disturb"><path d="M21 14.5A9.5 9.5 0 019.5 3a9.5 9.5 0 1011.5 11.5z"/></svg><svg id="plane" hidden width="13" height="13" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Airplane mode"><path d="M22 12a1.5 1.5 0 00-1.500-1.500H15L10.500 3H8.500l2.200 7.500H6L4.200 8H2.700l1.100 4-1.100 4h1.500L6 13.500h4.700L8.500 21h2l4.500-7.500h5.500A1.5 1.5 0 0022 12z"/></svg><svg id="signal" width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><rect y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="1" width="3" height="11" rx="1"/></svg><span id="battery" hidden><span id="level"></span><b><b id="fill"></b></b></span></span></button>
       <div id="home">
         <button id="done" hidden>Done</button>
         <div id="clock"></div>
         <div id="date"></div>
         <div id="peek"></div>
         <div id="grid"></div>
+        <div id="dots"></div>
         <div id="dock"></div>
       </div>
       <main id="app" hidden></main>
       <button id="bar" aria-label="Home"><span></span></button>
       <section id="tray" hidden aria-label="Notifications">
         <p id="network"></p>
-        <div class="toggles"><button id="dnd" aria-pressed="false">Do not disturb</button><button id="clear">Clear all</button></div>
+        <div class="toggles"><button data-look="airplane" aria-pressed="false"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 12a1.5 1.5 0 00-1.5-1.5H15L10.5 3H8.500l2.200 7.500H6L4.200 8H2.700l1.100 4-1.100 4h1.500L6 13.500h4.700L8.500 21h2l4.500-7.500h5.500A1.500 1.500 0 0022 12z"/></svg></i><span>Airplane</span></button><button id="dnd" aria-pressed="false"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 14.500A9.500 9.500 0 019.500 3a9.500 9.500 0 1011.500 11.500z"/></svg></i><span>Do not disturb</span></button><button data-look="hideid" aria-pressed="false"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.600 6.100A9.600 9.600 0 0112 6c5 0 8.500 4 10 6a17 17 0 01-2.800 3.200M6.300 7.700A17 17 0 002 12c1.500 2 5 6 10 6a9.500 9.500 0 004-.9M9.900 10a3 3 0 004.100 4.100"/></svg></i><span>Hide number</span></button><button data-look="online" aria-pressed="false"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.500a10 10 0 0114 0M8.500 16a5 5 0 017 0M2 9a15 15 0 0120 0"/><circle cx="12" cy="19.500" r="1.500"/></svg></i><span>Show online</span></button><button data-look="mode" aria-pressed="false"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z"/></svg></i><span>Dark mode</span></button></div>
+        <div class="heading"><b>Notifications</b><button id="clear">Clear all</button></div>
         <div id="notes"></div>
         <button id="shut" aria-label="Close notifications"><span></span></button>
       </section>

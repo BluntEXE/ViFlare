@@ -3,7 +3,13 @@ viflare.app('calculator', (root, phone) => {
   let sum: string[] = [''];  // numbers and operators in turn
   let done = false;          // the screen shows a result: a digit starts again
   const screen = el('div'); screen.className = 'sum';
-  const show = () => { screen.textContent = sum.join(' ').trim() || '0'; };
+  const show = () => {
+    screen.textContent = sum.join(' ').trim() || '0';
+    // Shrinks to fit, since a figure with its end cut off reads as a different number.
+    screen.style.fontSize = '';
+    for (let size = 48; size >= 20 && screen.scrollWidth > screen.clientWidth; size -= 4) screen.style.fontSize = `${size}px`;
+    screen.scrollLeft = screen.scrollWidth;
+  };
 
   // Times and divide before plus and minus, as phone calculators do.
   function total(parts: string[]) {

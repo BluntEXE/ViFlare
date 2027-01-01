@@ -1,7 +1,7 @@
 fx_version 'cerulean'
 game 'gta5'
 lua54 'yes'
-version '0.5.0'
+version '0.6.0'
 dependency 'viflare'
 server_script 'server.lua'
 client_script 'client.lua'

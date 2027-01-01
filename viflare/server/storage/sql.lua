@@ -7,6 +7,7 @@ SQL_SCHEMA = {
     -- Its own table: a column added to viflare_settings would not reach a table an earlier version made.
     'CREATE TABLE IF NOT EXISTS viflare_prefs (identifier TEXT PRIMARY KEY, sound TEXT NOT NULL, corner TEXT NOT NULL, volume INTEGER NOT NULL, swap INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_ringtones (identifier TEXT PRIMARY KEY, name TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS viflare_notify (identifier TEXT PRIMARY KEY, muted TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_favourites (owner TEXT NOT NULL, number TEXT NOT NULL, PRIMARY KEY (owner, number))',
     'CREATE TABLE IF NOT EXISTS viflare_faces (owner TEXT NOT NULL, number TEXT NOT NULL, photo INTEGER NOT NULL, PRIMARY KEY (owner, number))',
     'CREATE TABLE IF NOT EXISTS viflare_cases (identifier TEXT PRIMARY KEY, name TEXT NOT NULL)',
@@ -21,9 +22,16 @@ SQL_SCHEMA = {
     'CREATE TABLE IF NOT EXISTS viflare_extras (name TEXT PRIMARY KEY, answer TEXT NOT NULL, price INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS viflare_owned (number TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY (number, kind, item))',
     'CREATE TABLE IF NOT EXISTS viflare_news (identifier TEXT PRIMARY KEY, version TEXT NOT NULL, looked INTEGER NOT NULL)',
+    -- A conversation that no longer pops up: a number, a script's name, or '#' and a group's id.
+    'CREATE TABLE IF NOT EXISTS viflare_muted (owner TEXT NOT NULL, thread TEXT NOT NULL, PRIMARY KEY (owner, thread))',
+    -- A photo sent in a message: a copy, so the sender deleting theirs leaves it. kind: 'd' direct, 'g' group.
+    'CREATE TABLE IF NOT EXISTS viflare_attachments (kind TEXT NOT NULL, message_id INTEGER NOT NULL, data MEDIUMTEXT NOT NULL, thumb MEDIUMTEXT NOT NULL, PRIMARY KEY (kind, message_id))',
+    -- airplane: when it was switched on, 0 when off.
+    'CREATE TABLE IF NOT EXISTS viflare_switches (identifier TEXT PRIMARY KEY, airplane INTEGER NOT NULL, hide_id INTEGER NOT NULL, show_online INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS viflare_reactions (kind TEXT NOT NULL, message_id INTEGER NOT NULL, number TEXT NOT NULL, mark TEXT NOT NULL, PRIMARY KEY (kind, message_id, number))',
 }
 
-local COLS = 'id, sender, recipient, body, created_at, seen'
+local COLS = 'id, sender, recipient, body, created_at, seen, (SELECT 1 FROM viflare_attachments a WHERE a.kind = \'d\' AND a.message_id = viflare_messages.id) AS photo'
 
 SQL = {
     numberOf = 'SELECT number FROM viflare_accounts WHERE identifier = ?',
@@ -43,6 +51,8 @@ SQL = {
     savePrefs = 'REPLACE INTO viflare_prefs (identifier, sound, corner, volume, swap) VALUES (?, ?, ?, ?, ?)',
     ringtone = 'SELECT name FROM viflare_ringtones WHERE identifier = ?',
     saveRingtone = 'REPLACE INTO viflare_ringtones (identifier, name) VALUES (?, ?)',
+    muted = 'SELECT muted FROM viflare_notify WHERE identifier = ?',
+    saveMuted = 'REPLACE INTO viflare_notify (identifier, muted) VALUES (?, ?)',
     faces = 'SELECT f.number, p.thumb FROM viflare_faces f JOIN viflare_photos p ON p.id = f.photo AND p.owner = f.owner WHERE f.owner = ? ORDER BY f.number',
     saveFace = 'REPLACE INTO viflare_faces (owner, number, photo) VALUES (?, ?, ?)',
     deleteFace = 'DELETE FROM viflare_faces WHERE owner = ? AND number = ?',
@@ -61,6 +71,16 @@ SQL = {
     unread = 'SELECT COUNT(*) FROM viflare_messages WHERE recipient = ? AND seen = 0 AND hid_recipient = 0',
     hideSent = 'UPDATE viflare_messages SET hid_sender = 1 WHERE sender = ? AND recipient = ?',
     hideReceived = 'UPDATE viflare_messages SET hid_recipient = 1, seen = 1 WHERE recipient = ? AND sender = ?',
+    switches = 'SELECT airplane, hide_id, show_online FROM viflare_switches WHERE identifier = ?',
+    saveSwitches = 'REPLACE INTO viflare_switches (identifier, airplane, hide_id, show_online) VALUES (?, ?, ?, ?)',
+    reactions = 'SELECT message_id, number, mark FROM viflare_reactions WHERE kind = ? AND message_id >= ? AND message_id <= ?',
+    react = 'REPLACE INTO viflare_reactions (kind, message_id, number, mark) VALUES (?, ?, ?, ?)',
+    unreact = 'DELETE FROM viflare_reactions WHERE kind = ? AND message_id = ? AND number = ?',
+    dropGroupReactions = 'DELETE FROM viflare_reactions WHERE kind = \'g\' AND message_id IN (SELECT id FROM viflare_group_messages WHERE group_id = ?)',
+    muted = 'SELECT thread FROM viflare_muted WHERE owner = ?',
+    isMuted = 'SELECT 1 FROM viflare_muted WHERE owner = ? AND thread = ?',
+    mute = 'REPLACE INTO viflare_muted (owner, thread) VALUES (?, ?)',
+    unmute = 'DELETE FROM viflare_muted WHERE owner = ? AND thread = ?',
     isBlocked = 'SELECT 1 FROM viflare_blocked WHERE owner = ? AND number = ?',
     block = 'REPLACE INTO viflare_blocked (owner, number) VALUES (?, ?)',
     unblock = 'DELETE FROM viflare_blocked WHERE owner = ? AND number = ?',
@@ -85,13 +105,17 @@ SQL = {
     addGroup = 'INSERT INTO viflare_groups (id, name, created_at) VALUES (?, ?, ?)',
     lastGroup = 'SELECT MAX(id) FROM viflare_groups',
     deleteGroup = 'DELETE FROM viflare_groups WHERE id = ?',
+    attach = 'INSERT INTO viflare_attachments (kind, message_id, data, thumb) VALUES (?, ?, ?, ?)',
+    attachment = 'SELECT data, thumb FROM viflare_attachments WHERE kind = ? AND message_id = ?',
+    dropGroupAttachments = 'DELETE FROM viflare_attachments WHERE kind = \'g\' AND message_id IN (SELECT id FROM viflare_group_messages WHERE group_id = ?)',
+    ownPhoto = 'SELECT data, thumb FROM viflare_photos WHERE owner = ? AND id = ?',
     deleteGroupMessages = 'DELETE FROM viflare_group_messages WHERE group_id = ?',
     addMember = 'REPLACE INTO viflare_members (group_id, number, since, seen) VALUES (?, ?, ?, ?)',
     removeMember = 'DELETE FROM viflare_members WHERE group_id = ? AND number = ?',
     members = 'SELECT number FROM viflare_members WHERE group_id = ? ORDER BY number',
     myGroups = 'SELECT g.id, g.name, g.created_at, m.since, m.seen FROM viflare_members m JOIN viflare_groups g ON g.id = m.group_id WHERE m.number = ? ORDER BY g.id',
     saveGroupMessage = 'INSERT INTO viflare_group_messages (id, group_id, sender, body, created_at) VALUES (?, ?, ?, ?, ?)',
-    groupMessages = 'SELECT id, sender, body, created_at FROM viflare_group_messages WHERE group_id = ? AND id > ? AND sender NOT IN (SELECT number FROM viflare_blocked WHERE owner = ?) ORDER BY id DESC LIMIT 100',
+    groupMessages = 'SELECT id, sender, body, created_at, (SELECT 1 FROM viflare_attachments a WHERE a.kind = \'g\' AND a.message_id = viflare_group_messages.id) AS photo FROM viflare_group_messages WHERE group_id = ? AND id > ? AND sender NOT IN (SELECT number FROM viflare_blocked WHERE owner = ?) ORDER BY id DESC LIMIT 100',
     groupUnread = 'SELECT COUNT(*) FROM viflare_group_messages WHERE group_id = ? AND id > ? AND sender <> ? AND sender NOT IN (SELECT number FROM viflare_blocked WHERE owner = ?)',
     groupSeen = 'UPDATE viflare_members SET seen = ? WHERE group_id = ? AND number = ?',
     -- A member's marks count too: with the newest messages deleted, a reused number would look already read.

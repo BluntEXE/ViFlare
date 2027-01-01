@@ -7,7 +7,7 @@ local folders = { apps = true, brand = true, client = true, html = true, icons =
                   themes = true, wallpapers = true }
 local busy = false
 -- The app screens this version ships. Any other folder under apps/ is the owner's.
-local shipped = { camera = true, photos = true, calculator = true, clock = true, calls = true, contacts = true, messages = true, notes = true, settings = true,
+local shipped = { camera = true, photos = true, calculator = true, clock = true, calls = true, contacts = true, messages = true, notes = true, settings = true, gazette = true, snake = true,
                   store = true, shop = true, taxi = true,
                   ads = true, jobs = true, business = true, invoices = true, events = true, pulse = true }
 
@@ -89,6 +89,9 @@ function Update.apply(files, load, save)
     return true
 end
 
+-- FasterMP lets a resource write data files only, so ViFlare cannot replace itself there.
+local function byHand() return GetGameName ~= nil and GetGameName() == 'sixm' end
+
 local function current() return GetResourceMetadata(GetCurrentResourceName(), 'version', 0) end
 
 local function fetch(done)
@@ -97,7 +100,8 @@ local function fetch(done)
         local ok, bundle = pcall(json.decode, body)
         if not ok or type(bundle) ~= 'table' or not parts(bundle.version) then return done(nil, 'The update file is damaged') end
         done(bundle)
-    end)
+    -- GitHub sends the download on to another host, which FasterMP only follows when asked.
+    end, 'GET', '', {}, { redirect = 'follow' })
 end
 
 function Update.enabled() return Config.Updates ~= false end
@@ -105,7 +109,7 @@ function Update.enabled() return Config.Updates ~= false end
 function Update.check(done)
     fetch(function(bundle, err)
         if not bundle then return done({ error = err }) end
-        done({ version = bundle.version, newer = Update.newer(bundle.version, current()),
+        done({ version = bundle.version, newer = Update.newer(bundle.version, current()), byHand = byHand() or nil,
                notes = type(bundle.notes) == 'string' and bundle.notes:sub(1, 500) or nil })
     end)
 end
@@ -116,6 +120,7 @@ local function may(what)
 end
 
 function Update.install(done)
+    if byHand() then return done({ error = 'On FasterMP, download the new version from GitHub and replace the folder' }) end
     if busy then return done({ error = 'An update is already running' }) end
     busy = true
     local function finish(r)

@@ -1,6 +1,6 @@
 declare function GetParentResourceName(): string;
 
-interface Look { mode: string; theme: string; wallpaper: string; icons: string; carrier: string; frost: boolean; dnd: boolean; layout: string; sound: string; ringtone: string; case: string; corner: string; volume: number; swap: boolean; home: string }
+interface Look { mode: string; theme: string; wallpaper: string; icons: string; carrier: string; frost: boolean; dnd: boolean; airplane?: boolean; hideid?: boolean; online?: boolean; layout: string; sound: string; ringtone: string; case: string; corner: string; volume: number; swap: boolean; home: string; muted: string }
 interface Choice { id: string; name: string; file?: string; ext?: string; group?: string; price?: number }
 interface PhoneApp { id: string; name: string; icon: string; description: string; builtin: boolean; preinstalled: boolean; installed: boolean; badge?: string }
 interface Phone {
@@ -23,6 +23,9 @@ interface Phone {
   timePicker(label: string, value: number | null, pick: (minutes: number) => void): HTMLElement;
   el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, onclick?: () => void): HTMLElementTagNameMap[K];
   notice(text: string): void;
+  /** The round initial beside a name or number. */
+  face(name: string): HTMLSpanElement;
+  back(label: string, onclick: () => void): HTMLButtonElement;
 }
 type Mount = (root: HTMLElement, phone: Phone) => void | Promise<void>;
 declare var viflare: { app(id: string, mount: Mount): void };

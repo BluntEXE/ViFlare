@@ -51,7 +51,7 @@ Extras.new = { lists = Extras.lists, groups = true, apps = { clock = true }, ser
 
 -- The oldest copy of each optional app this ViFlare works with. Raise one only when that app's own code
 -- changes, to this release's version: an owner with an older copy is told to fetch the apps zip again.
-Extras.needs = { { 'ads', '0.5.0' }, { 'jobs', '0.5.0' }, { 'business', '0.5.0' }, { 'invoices', '0.5.0' }, { 'events', '0.5.0' }, { 'pulse', '0.5.0' } }
+Extras.needs = { { 'ads', '0.6.0' }, { 'jobs', '0.5.0' }, { 'business', '0.5.0' }, { 'invoices', '0.5.0' }, { 'events', '0.5.0' }, { 'pulse', '0.5.0' }, { 'gazette', '0.5.0' }, { 'snake', '0.5.0' } }
 
 -- What can be sold, by the name a money script sees.
 Extras.kinds = { theme = 'themes', wallpaper = 'wallpapers', case = 'cases', icons = 'icons', sound = 'sounds' }

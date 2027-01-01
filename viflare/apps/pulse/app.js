@@ -14,17 +14,20 @@ const PULSE_ICONS = {
 };
 const PULSE_COLOURS = ['#35cdb9', '#ffb14a', '#c58bff', '#7ea2ff', '#ff7eb6', '#9bd65c'];
 const PULSE_CSS = `
+.pl-still{display:flex;flex-direction:column;align-items:center;gap:8px;padding:70px 14px 0;text-align:center}
+.pl-beat{align-self:stretch;height:70px;color:var(--hot-ink,var(--hot))}.pl-beat svg{display:block;width:100%;height:100%}
+.pl-still b{margin-top:8px;font:600 24px Bricolage,system-ui,sans-serif}.pl-still p{margin:0}
 #app:has(.pl){padding:0;overflow:hidden}#app > div.pl{flex:1 1 0;min-height:0;gap:0}
 .pl-scroll{flex:1 1 0;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:14px 20px}.pl-scroll > *{flex:none}.pl :where(button:not(.go)){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .pl h1{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:32px}
 .pl-post{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.pl-reply{margin-left:26px}
 .pl .pl-av{width:42px;height:42px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;color:#101225}
 .pl-main{flex:1;min-width:0;font-size:14px;line-height:1.35}.pl-who{font-weight:700}.pl-who i{font-style:normal;font-weight:400;color:var(--soft)}
-.pl-tag{color:var(--hot)}.pl-acts{display:flex;gap:30px;margin-top:9px;color:var(--soft);font-size:13px}
+.pl-tag{color:var(--hot-ink,var(--hot))}.pl-acts{display:flex;gap:30px;margin-top:9px;color:var(--soft);font-size:13px}
 .pl .pl-acts button{display:flex;align-items:center;gap:5px;min-height:24px}.pl .pl-acts .pl-liked{color:#ff5d8f}.pl-liked svg{fill:currentColor}
 .pl-foot{position:relative;flex:none}
 .pl-nav{display:flex;justify-content:space-around;padding:10px 0;border-top:1px solid var(--line);font-size:11px;color:var(--soft)}
-.pl .pl-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;min-width:60px}.pl .pl-nav .pl-on{color:var(--hot)}
+.pl .pl-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;min-width:60px}.pl .pl-nav .pl-on{color:var(--hot-ink,var(--hot))}
 .pl-count{position:absolute;top:-4px;right:8px;min-width:17px;border-radius:9px;background:var(--hot);color:#1d0c05;font-weight:700}
 .pl .pl-fab{position:absolute;right:16px;bottom:100%;margin-bottom:14px;width:56px;height:56px;border-radius:50%;background:var(--hot);color:#1d0c05;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px #0008}
 .pl-banner{height:84px;border-radius:18px}.pl .pl-big{width:74px;height:74px;font-size:28px;margin:-37px 0 0 12px;border:4px solid var(--ground)}
@@ -37,13 +40,13 @@ const PULSE_CSS = `
 .pl-pic{display:block;width:100%;height:220px;object-fit:cover;margin-top:8px;border-radius:14px;background:var(--card);cursor:pointer}
 .pl-pic.pl-whole{height:auto;cursor:default}
 .pl-attached{display:flex;align-items:flex-end;gap:10px;margin-bottom:8px}.pl-attached img{width:96px;height:150px;object-fit:cover;border-radius:12px}
-.pl .pl-add{display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--hot);font-weight:600;font-size:14px}
+.pl .pl-add{display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--hot-ink,var(--hot));font-weight:600;font-size:14px}
 .pl textarea{box-sizing:border-box;width:100%;height:150px;resize:none;margin-bottom:8px}
 .pl-swatches{display:flex;gap:10px;margin:4px 0 12px}.pl .pl-swatches button{width:36px;height:36px;border-radius:50%;border:3px solid transparent}
 .pl .pl-swatches .pl-on{border-color:var(--ink)}
 .pl .pl-alert{width:calc(100% + 40px);box-sizing:border-box;margin:0 -20px;padding:13px 20px;border-bottom:1px solid var(--line);text-align:left}
 .pl .pl-alert.pl-new{position:relative;background:var(--card)}.pl-new::after{content:"";position:absolute;top:17px;right:20px;width:8px;height:8px;border-radius:50%;background:var(--hot)}
-.pl-did{display:flex;align-items:center;gap:5px;margin:2px 0 3px;color:var(--hot);font-size:12px;font-weight:700}
+.pl-did{display:flex;align-items:center;gap:5px;margin:2px 0 3px;color:var(--hot-ink,var(--hot));font-size:12px;font-weight:700}
 .pl-did.pl-liked{color:#ff5d8f}.pl-did.pl-reposted{color:#9bd65c}.pl-did.pl-followed{color:#c58bff}
 .pl-quote{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;color:var(--soft);font-size:13px}
 .pl-quote span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -115,10 +118,14 @@ viflare.app('pulse', (root, phone) => {
     if (p.liked) like.className = 'pl-liked';
     const again = !cls && !p.mine && act(p.reposted ? 'Undo repost' : 'Repost', 'repost', p.reposts, () => ask('repost', { id: p.id }));
     if (again && p.reposted) again.className = 'pl-reposted';
+    const bin = (p.mine || data.staff) && act(p.mine ? 'Delete your post' : 'Delete this post', 'bin', undefined, () => {
+      if (!bin.dataset.sure) { bin.dataset.sure = '1'; bin.append(el('span', 'Sure?')); return; }
+      ask('remove', { id: p.id });
+    });
     const acts = box('pl-acts', !cls && act('Replies', 'reply', p.replies, open), again, like,
       !p.mine && act('Report this post', 'flag', p.reports, () => ask('report', { id: p.id })),
       p.mine && act('Edit your post', 'write', undefined, () => { pulse.editing = { id: p.id, text: p.text }; draw(); }),
-      (p.mine || data.staff) && act(p.mine ? 'Delete your post' : 'Delete this post', 'bin', undefined, () => ask('remove', { id: p.id })));
+      bin);
     const text = words(p.text);
     if (!cls && pulse.view !== 'post') text.addEventListener('click', open);
     let pic = null;
@@ -159,6 +166,12 @@ viflare.app('pulse', (root, phone) => {
   const tabs = () => box('pl-tabs', ...[['home', 'For you'], ['following', 'Following']].map(([view, label]) =>
     button(label, pulse.view === view ? 'pl-on' : '', () => go(view), label)));
   const empty = (text) => { const p = el('p', text); p.className = 'soft'; return p; };
+  // A screen with nothing on it: one beat on a heart monitor.
+  const quiet = (title, text) => {
+    const beat = el('div'); beat.className = 'pl-beat';
+    beat.innerHTML = '<svg viewBox="0 0 300 70" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M0 40H118l9-14 12 38 13-58 11 44 8-10H300"/></svg>';
+    return box('pl-still', beat, el('b', title), empty(text));
+  };
   const heading = (text, back) => {
     const h = el('h1');
     if (back) h.append(button('Back', '', back, icon('back', 26)));
@@ -212,10 +225,10 @@ viflare.app('pulse', (root, phone) => {
   };
 
   const screens = {
-    home: () => [heading('Pulse'), tabs(), ...data.posts.map((p) => post(p)), !data.posts.length && empty('Nothing yet. Say something.'), foot()],
-    following: () => [heading('Pulse'), tabs(), ...data.posts.map((p) => post(p)), !data.posts.length && empty('Follow people and their posts show up here.'), foot()],
+    home: () => [heading('Pulse'), tabs(), ...data.posts.map((p) => post(p)), !data.posts.length && quiet('No pulse yet', 'Say something and get the city talking.'), foot()],
+    following: () => [heading('Pulse'), tabs(), ...data.posts.map((p) => post(p)), !data.posts.length && quiet('Nobody followed yet', 'Follow people and their posts show up here.'), foot()],
     trending: () => [heading('Trending'), ...data.tags.map((t) => button(`#${t.tag}`, 'pl-trend', () => go('tag', { who: t.tag }),
-      el('b', `#${t.tag}`), empty(`${t.people} ${t.people === 1 ? 'person' : 'people'} today`))), !data.tags.length && empty('No hashtags today. Start one.'), foot()],
+      el('b', `#${t.tag}`), empty(`${t.people} ${t.people === 1 ? 'person' : 'people'} today`))), !data.tags.length && quiet('Nothing trending', 'Put a # in a post to start one.'), foot()],
     tag: () => [heading(`#${pulse.who}`, () => go('trending')), ...data.posts.map((p) => post(p)), !data.posts.length && empty('Nothing with that tag.'), foot()],
     compose: () => {
       const text = field(pulse.draft, "What's happening?", 240, true);
@@ -241,7 +254,7 @@ viflare.app('pulse', (root, phone) => {
       return [heading('Post', () => go('home')), post(data.post), ...data.replies.map((p) => post(p, 'pl-reply')), el('p'), text,
         primary('Reply', () => ask('post', { to: data.post.id, text: text.value })), foot()];
     },
-    alerts: () => [heading('Alerts'), ...data.alerts.map(alertCard), !data.alerts.length && empty('Likes and replies show up here.'), foot()],
+    alerts: () => [heading('Alerts'), ...data.alerts.map(alertCard), !data.alerts.length && quiet('All quiet', 'Likes and replies show up here.'), foot()],
     profile: () => {
       const p = data.profile;
       if (!p) return [heading('Profile', () => go('home')), empty('Nobody by that name.'), foot()];
@@ -293,6 +306,8 @@ viflare.app('pulse', (root, phone) => {
   phone.on('photo', (p) => {
     if (!p.data) return;
     PULSE_PHOTOS.set(p.id, p.data);
+    // A Map keeps the order things went in, so the first is the oldest.
+    if (PULSE_PHOTOS.size > 30) PULSE_PHOTOS.delete(PULSE_PHOTOS.keys().next().value);
     for (const img of root.querySelectorAll(`img[data-post="${p.id}"]`)) img.src = p.data;
   });
   // 'compose' and 'edit' exist only on the phone; the server is asked for the screen behind them.

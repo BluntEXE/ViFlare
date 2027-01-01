@@ -68,6 +68,8 @@ The function runs each time the player opens the app. `root` is an empty box; fi
 | `on(event, fn)` | Hears `SendToApp` while your app is open. |
 | `el(tag, text, onclick)` | Makes an element. Text is never read as HTML. |
 | `notice(text)` | A short message at the bottom of your screen. |
+| `face(name)` | The round initial for a name, or `#` for a number. Newer than ViFlare 0.5.0. |
+| `back(label, onclick)` | The button back from a screen, reading `‹ label`. Newer than ViFlare 0.5.0. |
 | `home()`, `open(id)` | Leaves your app. |
 | `look()` | The player's mode, theme, wallpaper, icons, carrier and frost. `volume` (0 to 100) is what the side buttons set: play your app's sounds at that level. |
 | `pickPhoto()` | Shows the player's photos. Resolves to the one they pick, `{ id, thumb }`, or `null`. |
@@ -209,7 +211,7 @@ The screen is about 368 pixels wide and scrolls. Use the phone's own classes and
 | `choices` | A row of options; mark the chosen one `aria-pressed="true"` |
 | `input` elements | Styled for you |
 
-For your own colours use the theme's variables: `--ground`, `--ink`, `--soft`, `--line`, `--card`, `--bubble`, `--hot`.
+For your own colours use the theme's variables: `--ground`, `--ink`, `--soft`, `--line`, `--card`, `--bubble`, `--hot`, `--hot-ink` and `--red`. Use `--hot` to fill things and `--hot-ink` for coloured text, which stays readable in light mode. `--red` is for deleting. The last two are newer than ViFlare 0.5.0, so write `var(--hot-ink, var(--hot))`.
 
 - One main action per screen, as a `go` button.
 - Buttons at least 44 pixels tall.

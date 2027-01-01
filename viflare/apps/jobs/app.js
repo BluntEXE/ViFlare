@@ -6,7 +6,7 @@ const JOBS_CSS = `
 .jb-ticket{position:relative;display:flex;min-height:112px;margin-bottom:14px;border-radius:18px;border:1px solid var(--line);background:var(--card)}
 .jb-main{flex:1;min-width:0;padding:12px 16px}
 .jb-no{font:600 11px ui-monospace,monospace;letter-spacing:2px;color:var(--soft)}
-.jb-pay{margin:6px 0 2px;font:600 38px/1 Bricolage,system-ui,sans-serif;color:var(--hot);overflow-wrap:anywhere}.jb-pay.jb-words{font-size:24px}.jb-pay small{white-space:nowrap;margin-left:6px;font:500 13px Figtree,sans-serif;color:var(--soft)}
+.jb-pay{margin:6px 0 2px;font:600 38px/1 Bricolage,system-ui,sans-serif;color:var(--hot-ink,var(--hot));overflow-wrap:anywhere;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px}.jb-pay.jb-words{font-size:24px}.jb-pay small{white-space:nowrap;font:500 13px Figtree,sans-serif;color:var(--soft)}
 .jb-title{font-weight:600;font-size:15px;overflow-wrap:anywhere}
 .jb .jb-stub{flex:none;width:76px;margin:0;padding:0;border:0;border-left:2px dashed var(--line);border-radius:0 17px 17px 0;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;font:600 16px Bricolage,system-ui,sans-serif;letter-spacing:3px;text-transform:uppercase}
 .jb-stub span{writing-mode:vertical-rl}
@@ -33,9 +33,14 @@ viflare.app('jobs', (root, phone) => {
     // Pay written out in words is a sentence, not a figure.
     const pay = text('div', /\d/.test(amount) ? 'jb-pay' : 'jb-pay jb-words', amount || 'Ask');
     if (unit) pay.append(el('small', unit));
-    const take = el('button', undefined, () => phone.call(held ? 'drop' : 'take', { id: job.id }));
+    const word = el('span', held ? 'Give up' : 'Take');
+    const take = el('button', undefined, () => {
+      // Taking is one tap, first come first served; only giving up asks.
+      if (held && word.textContent !== 'Sure?') { word.textContent = 'Sure?'; return; }
+      phone.call(held ? 'drop' : 'take', { id: job.id });
+    });
     take.className = 'jb-stub';
-    take.append(el('span', held ? 'Give up' : 'Take'));
+    take.append(word);
     take.setAttribute('aria-label', `${held ? 'Give up' : 'Take'} ${job.title}`);
     const main = box('jb-main', text('div', 'jb-no', `TICKET ${String(job.id).padStart(3, '0')}`), pay, text('div', 'jb-title', job.title));
     return box(best ? 'jb-ticket jb-best' : 'jb-ticket', main, take);
@@ -46,12 +51,13 @@ viflare.app('jobs', (root, phone) => {
     // Newest first.
     const jobs = Array.isArray(d.jobs) ? [...d.jobs].reverse() : [];
     const top = jobs.reduce((a, b) => (worth(b) > worth(a || {}) ? b : a), null);
-    const sub = text('p', 'jb-sub', jobs.length ? `${jobs.length} open · first to take it gets it` : 'Nothing open');
     const rest = jobs.length
       ? jobs.map((job) => ticket(job, job === top))
       : [box('jb-empty', el('b', 'No work tonight'), el('span', 'New jobs show up here as they come in.'))];
     const mine = Array.isArray(d.mine) ? d.mine : [];
-    const yours = mine.length ? [text('p', 'jb-sub', 'Your jobs'), ...mine.map((job) => ticket(job, false, true)), text('p', 'jb-sub', 'On the board')] : [];
+    const yours = mine.length ? [text('p', 'jb-sub', 'Your jobs'), ...mine.map((job) => ticket(job, false, true))] : [];
+    const count = jobs.length ? `${jobs.length} open · first to take it gets it` : 'Nothing open';
+    const sub = text('p', 'jb-sub', mine.length ? `On the board · ${count}` : count);
     scroll.replaceChildren(el('h1', 'Jobs'), ...yours, sub, ...rest);
   });
 
